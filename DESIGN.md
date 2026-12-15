@@ -1,6 +1,6 @@
 # How plumb is built, and how it works
 
-Working name: **plumb**. It reads a repository and says what it solves, for whom, with which parts, and how those parts work and relate. Every statement cites its evidence or says it does not know. Nothing is pushed anywhere; it has no remote.
+Working name: **plumb**. It reads a repository and says what it solves, for whom, with which parts, and how those parts work and relate. Every statement cites its evidence or says it does not know.
 
 ## The framework
 
