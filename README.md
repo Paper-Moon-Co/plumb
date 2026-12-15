@@ -84,17 +84,27 @@ client_terms = ["Acme Corp", "acme", "project-x"]
 
 Use `client_terms` for anything you would not want an outside service to read: customer names, internal hostnames, project codenames. plumb refuses to write or send if a listed term survives in what would leave the machine. Masking is best effort, so read the manifest (`manifest.json` in the result folder) before you build, and keep your own judgement about what may be shared.
 
-## Try the graph mock
+## See it as a graph
 
-`mock/` holds a clickable mock of a graph view for a plumb report, with invented data (a made-up bakery). It starts at the business domain and zooms into a part, then into one step or relation, with evidence on demand.
+Two steps, neither uses a model, so the result can be kept and looked at again for free.
 
 ```
-cd mock
-python3 -m http.server --bind 127.0.0.1 8765
-# open http://127.0.0.1:8765/index.html
+# 1. Turn a result folder into one self-contained graph file.
+plumb export ~/.local/share/plumb/<folder> [--out FILE]     # default: <folder>/graph.json
+
+# 2. Show it as a zoomable website on this machine.
+plumb serve <folder>/graph.json [--port N]                   # prints the URL; Ctrl-C stops it
 ```
 
-It is a design mock, not yet a viewer for real results.
+The page starts at the business domain, zooms into a part, then into one step or relation, with the evidence (path, lines, quote) only when you ask. A second view shows how parts relate, and a third lists what does not add up and the questions for you. Your corrections are marked, unknown stays an open slot, and a quiet line at the bottom says which commit, model, spend and date the result came from. Status is carried by line style and hatching, not colour alone.
+
+`export` reads `build.json`, `manifest.json` and, if present, `steps.json`, `relations_computed.json`, `gather.json` and `corrections.json`. If step 3 was not run, the graph says "steps: not yet worked out". It leaves out the snapshot, file contents beyond the cited quotes, authors and absolute paths, and it checks the text again against the client terms (from the folder's manifest and your config): if one survives, it refuses to write.
+
+`serve` serves only two things: the viewer page built into the program, and that one graph file at `/graph.json`. It listens on 127.0.0.1 only (there is no option to change that), answers only GET and HEAD, rejects any other path or a Host header that is not localhost or 127.0.0.1, sends no CORS headers and no caching, and sets a strict Content-Security-Policy. It never reads a file named by a URL. It reads the graph file at start and again if the file changes. It has no login: anyone who can use your machine can read the graph.
+
+The graph file holds quotes from the code it describes. Keep it and reuse it, but if it came from private code do not publish it or put it anywhere public. `graph.json` is in `.gitignore` for that reason.
+
+To try it with invented data (a made-up bakery): `plumb serve mock/sample-data.json`.
 
 ## Limits
 

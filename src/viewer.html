@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Plumb report mock: zoomable graph</title>
+<link rel="icon" href="data:,">
+<title>plumb: zoomable graph</title>
 <style>
 /* Design: a surveyor's plumb line. Depth is the one idea: a line hangs down the left edge,
    a bob drops from level to level as you zoom. Everything else is ink on pale paper, built to
@@ -17,7 +18,7 @@
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{background:var(--paper);color:var(--ink);font-family:var(--serif);font-size:17px;line-height:1.45;display:grid;grid-template-rows:auto auto 1fr;overflow:hidden}
+body{background:var(--paper);color:var(--ink);font-family:var(--serif);font-size:17px;line-height:1.45;display:grid;grid-template-rows:auto auto 1fr auto;overflow:hidden}
 button{font:inherit;color:inherit;text-align:left;cursor:pointer}
 :focus-visible{outline:3px solid var(--plumb);outline-offset:3px}
 
@@ -150,6 +151,29 @@ aside .rl .t{font-size:15px;color:var(--graphite);margin-top:2px;display:-webkit
 .hitedge{fill:none;stroke:transparent;stroke-width:14;cursor:pointer;vector-effect:non-scaling-stroke}
 .btn{font:700 16px var(--sans);background:var(--ink);color:var(--paper);border:2px solid var(--ink);padding:6px 14px;margin:6px 0 12px}
 
+/* footer, open tab, owner marks, long names */
+footer.gen{padding:5px 28px;border-top:1px solid var(--rule);font:13px var(--sans);color:var(--graphite);display:flex;gap:6px 18px;flex-wrap:wrap}
+#v-open{overflow:auto;background:var(--paper)}
+.openin{padding:12px 36px 60px 28px;max-width:980px}
+.openin h2{font-size:30px;margin:6px 0 4px;font-weight:600}
+.openin h3{font:700 19px var(--sans);margin:26px 0 8px;border-bottom:2px solid var(--ink);padding-bottom:4px}
+.openin p,.openin li{font:16.5px/1.4 var(--sans)}
+.openin ol{padding-left:24px}.openin ol li{margin-bottom:8px}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:3px 18px;font:16.5px var(--sans)}
+.facts dt{font-weight:700}.facts dd{margin:0}
+.openin .item{margin-bottom:8px}
+.own{font:700 13px var(--sans);display:inline-flex;gap:4px;border:1.5px solid var(--ink);padding:0 6px;background:var(--card);white-space:nowrap}
+.own.rej{border-style:dashed;text-decoration:line-through}
+.node.rejected{opacity:.55}
+.node.long .nm{font-size:17px}
+.pill.long .nm{font-size:15.5px}
+.ownbox{border:2px solid var(--ink);padding:10px 14px;margin:0 0 18px;background:var(--card);font:16.5px var(--sans)}
+.ownbox b{display:block;margin-bottom:3px}
+.pending{font:17px var(--sans);font-style:italic;padding:12px 14px;border:2px dotted var(--ink);background:var(--card)}
+.errbox{padding:40px;font:18px var(--sans)}
+.sub{overflow-wrap:anywhere}
+.l1 h2,.l2in h2{overflow-wrap:anywhere}
+.item .vt,.item .nn,.item .st,.relhead .to{overflow-wrap:anywhere}
 @media (max-width:900px){.trio,.cols{grid-template-columns:1fr}#v-rel{grid-template-columns:1fr}#v-rel aside{display:none}.body{grid-template-columns:56px 1fr}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -160,6 +184,7 @@ aside .rl .t{font-size:15px;color:var(--graphite);margin-top:2px;display:-webkit
   <div class="tabs" role="group" aria-label="View">
     <button id="tab-dom" aria-pressed="true">Business domain</button>
     <button id="tab-rel" aria-pressed="false">Whole-system relations</button>
+    <button id="tab-open" aria-pressed="false">Open questions</button>
   </div>
   <div class="legend" aria-label="How to read status">
     <span><svg class="mark" viewBox="0 0 15 15"><circle cx="7.5" cy="7.5" r="6" fill="#fff" stroke="#15181B" stroke-width="2"/></svg>Stated: a document says it</span>
@@ -182,10 +207,12 @@ aside .rl .t{font-size:15px;color:var(--graphite);margin-top:2px;display:-webkit
       <svg id="svgR" viewBox="0 0 1200 1010" preserveAspectRatio="xMidYMid meet"></svg>
       <aside id="aside"></aside>
     </section>
+    <section class="view" id="v-open" aria-label="Open questions"></section>
     <section class="view l1" id="l1" aria-label="One part"></section>
     <section class="view" id="l2" aria-label="Detail"></section>
   </main>
 </div>
+<footer class="gen" id="gen"></footer>
 
 <script>
 "use strict";
@@ -227,18 +254,49 @@ function kindSVG(k,w=64){
 
 let D,byName={},pairs={};
 const pk=(a,b)=>a<b?a+"||"+b:b+"||"+a;
+const STATUSES=["stated","inferred","unknown"];
+function norm(r){if(!r||typeof r!=="object")r={};r.s=STATUSES.includes(r.s)?r.s:"unknown";r.t=typeof r.t==="string"?r.t:"";
+  r.c=(Array.isArray(r.c)?r.c:[]).filter(c=>c&&typeof c==="object").map(c=>({p:String(c.p??""),l:String(c.l??""),q:String(c.q??"")}));return r}
 function setup(){
-  D.parts.forEach(p=>byName[p.name]=p);
+  D.generated=D.generated||{};
+  ["parts","imports","cochange","shared","cross","gaps","questions"].forEach(k=>{if(!Array.isArray(D[k]))D[k]=[]});
+  D.x=norm(D.x);D.p=norm(D.p);D.q=norm(D.q);D.gaps=D.gaps.map(norm);
+  if(D.steps_done===undefined)D.steps_done=D.parts.some(p=>Array.isArray(p.steps)&&p.steps.length);
+  D.parts.forEach(p=>{
+    p.name=String(p.name);p.short=String(p.short||p.name);p.group=p.group==="infra"?"infra":"business";
+    p.does=norm(p.does);p.problem=norm(p.problem);p.why=norm(p.why);
+    p.steps=(Array.isArray(p.steps)?p.steps:[]).map(s=>{s=norm(s);s.verb=String(s.verb||"step");s.nouns=Array.isArray(s.nouns)?s.nouns.map(String):[];return s});
+    p.rels=(Array.isArray(p.rels)?p.rels:[]).map(norm).filter(r=>KIND[r.kind]);
+    p.hot=Array.isArray(p.hot)?p.hot:[];p.files=+p.files||0;p.commits=+p.commits||0;
+    p.owner=p.owner||{};p.steps_state=p.steps_state||(p.steps.length?"done":D.steps_done?"failed":"missing");
+    byName[p.name]=p;
+  });
+  D.parts.forEach(p=>p.rels=p.rels.filter(r=>byName[r.to]));
+  D.cross=D.cross.map(norm).filter(r=>KIND[r.kind]&&byName[r.from]&&byName[r.to]);
   D.imports.forEach(i=>{(pairs[pk(i.from,i.to)]??={}).imp=(pairs[pk(i.from,i.to)].imp||[]).concat(i)});
   D.cochange.forEach(c=>(pairs[pk(c.a,c.b)]??={}).co=c);
   D.shared.forEach(c=>(pairs[pk(c.a,c.b)]??={}).sh=c);
-  $("#src").textContent="sample data: a made-up bakery";
+  const g=D.generated;
+  $("#src").textContent=g.repo||(D.note?"sample data: a made-up bakery":"");
+  const bits=[];
+  if(g.commit_short)bits.push("Commit "+g.commit_short);
+  if(g.history&&g.history.last)bits.push("history to "+g.history.last);
+  if(g.built)bits.push("built "+g.built);
+  if(g.model)bits.push(g.model);
+  if(g.spend_usd!=null)bits.push("$"+Number(g.spend_usd).toFixed(2)+(g.spend_known===false?" (partly unknown)":"")+" spent");
+  if(g.exported)bits.push("exported "+g.exported);
+  if(g.plumb)bits.push("plumb "+g.plumb+(D.schema?", schema "+D.schema:""));
+  if(!D.steps_done)bits.push("steps: not yet worked out");
+  if(D.note&&!bits.length)bits.push(D.note);
+  $("#gen").innerHTML=bits.map(b=>`<span>${esc(b)}</span>`).join("");
 }
+const longCls=n=>n.length>38?" long":"";
+const ownMark=p=>p.owner.rejected?'<span class="own rej">Rejected by you</span>':p.owner.confirmed?'<span class="own">Confirmed by you</span>':p.owner.edited?'<span class="own">Edited by you</span>':"";
 
 /* ---------- zoom engine ---------- */
 const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
 function tween(ms,fn){return new Promise(res=>{if(!ms){fn(1);return res()}const t0=performance.now();(function f(n){const t=Math.min(1,(n-t0)/ms);fn(ease(t));t<1?requestAnimationFrame(f):res()})(t0)})}
-const VB0=[0,0,1640,1180];
+let VB0=[0,0,1640,1180];
 const svg0=$("#svg0");
 function setVB(v){svg0.setAttribute("viewBox",v.map(n=>n.toFixed(2)).join(" "))}
 const lerpV=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t);
@@ -255,7 +313,7 @@ function setBob(lv){$("#bob").style.top=[16,48,80][lv]+"%"}
 function crumbs(){
   const c=[];const home=S.tab==="rel"||S.from==="rel"&&S.view!=="l0"?"rel":"dom";
   const top=(S.view==="l0"?S.tab:S.from);
-  c.push({t:top==="rel"?"Whole-system relations":"Business domain",f:()=>goUp(0)});
+  c.push({t:{rel:"Whole-system relations",open:"Open questions"}[top]||"Business domain",f:()=>goUp(0)});
   if(S.part)c.push({t:byName[S.part].short,f:()=>goUp(1)});
   if(S.item)c.push({t:S.item.crumb});
   const el=$("#crumbs");el.innerHTML="";
@@ -367,6 +425,9 @@ function fo(g,x,y,w,h,html){
 function el(name,attrs,parent){const e=document.createElementNS(NS,name);for(const k in attrs)e.setAttribute(k,attrs[k]);parent&&parent.append(e);return e}
 function renderL0(){
   const s=svg0;s.innerHTML="";
+  {const nb=D.parts.filter(p=>p.group==="business").length,ni=D.parts.length-nb;
+   const rows=Math.max(Math.ceil(nb/3),Math.ceil(ni/2),1);
+   VB0=[0,0,1640,Math.max(1180,412+rows*190+30)];setVB(VB0)}
   const defs=el("defs",{},s);
   defs.innerHTML=`<marker id="ar" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="12" markerHeight="12" orient="auto"><path d="M1 1 L11 6 L1 11" fill="none" stroke="#15181B" stroke-width="2"/></marker>`;
   const g=el("g",{id:"g-l0"},s);
@@ -408,7 +469,7 @@ function renderL0(){
       const sg=el("g",{"data-n":p.name},g);
       const s_=p.problem.s;
       const tx=s_==="unknown"?(p.problem.t?p.problem.t:"Problem not known yet."):p.problem.t;
-      const f=fo(sg,x,y,w,ch,`<button class="node s-${s_}" aria-label="${esc(p.short)}. Problem: ${STATUS[s_].word}. Open this part."><div class="nm">${esc(p.short)}</div><div class="tx">${s_==="unknown"?"":"<b>Solves: </b>"}${esc(tx)}</div><div class="ft">${tag(s_)}</div></button>`);
+      const f=fo(sg,x,y,w,ch,`<button class="node s-${s_}${longCls(p.short)}${p.owner.rejected?" rejected":""}" title="${esc(p.short)}" aria-label="${esc(p.short)}. Problem: ${STATUS[s_].word}.${p.owner.rejected?" Rejected by you.":p.owner.confirmed?" Confirmed by you.":""} Open this part."><div class="nm">${esc(p.short)}</div><div class="tx">${s_==="unknown"?"":"<b>Solves: </b>"}${esc(tx)}</div><div class="ft">${tag(s_)} ${ownMark(p)}</div></button>`);
       f.querySelector("button").onclick=e=>zoomInto(p.name,e.currentTarget);
     });
   });
@@ -419,12 +480,14 @@ const relOn={"comes-first":true,"hands-over":true,"shares":false,"covers-for":tr
 function relEdges(){
   // dedupe: directed kinds by from|to|kind, symmetric kinds by sorted pair
   const m=new Map();
-  D.parts.forEach(p=>p.rels.forEach((r,i)=>{
+  const all=[];D.parts.forEach(p=>p.rels.forEach(r=>all.push({part:p.name,rel:r})));
+  D.cross.forEach(r=>all.push({part:r.from,rel:r}));
+  all.forEach(({part,rel:r})=>{
     const dir=KIND[r.kind].dir;
-    const key=dir?`${p.name}>${r.to}|${r.kind}`:`${pk(p.name,r.to)}|${r.kind}`;
-    if(!m.has(key))m.set(key,{from:p.name,to:r.to,kind:r.kind,recs:[]});
-    m.get(key).recs.push({part:p.name,rel:r});
-  }));
+    const key=dir?`${part}>${r.to}|${r.kind}`:`${pk(part,r.to)}|${r.kind}`;
+    if(!m.has(key))m.set(key,{from:part,to:r.to,kind:r.kind,recs:[]});
+    m.get(key).recs.push({part,rel:r});
+  });
   return [...m.values()];
 }
 let EDGES=[],ringPos={};
@@ -433,14 +496,17 @@ function renderRel(){
   const defs=el("defs",{},s);
   defs.innerHTML=`<marker id="a1" viewBox="0 0 14 14" refX="12" refY="7" markerWidth="14" markerHeight="14" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 2 L12 7 L1 12" fill="none" stroke="context-stroke" stroke-width="2"/></marker>
   <marker id="a2" viewBox="0 0 16 16" refX="14" refY="8" markerWidth="18" markerHeight="18" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 L15 8 L1 15 Z" fill="context-stroke"/></marker>`;
-  const cx=600,cy=505,R=300;
+  const nbz=D.parts.filter(p=>p.group==="business").length,niz=D.parts.length-nbz;
+  const R=Math.max(300,Math.round(Math.max(nbz,niz)*34)),cx=R+340,cy=R+205;
+  s.setAttribute("viewBox",`0 0 ${2*cx} ${2*R+410}`);
   el("circle",{cx,cy,r:R,fill:"none",stroke:"#B9BDB8","stroke-width":1.5},s);
   const gR=el("g",{id:"gR"},s);
   const biz=D.parts.filter(p=>p.group==="business"),inf=D.parts.filter(p=>p.group==="infra");
   const place=(list,side,band)=>{
-    const span=.92,n=list.length,ys=list.map((_,k)=>-span+2*span*k/(n-1));
+    const span=.92,n=list.length,ys=list.map((_,k)=>n>1?-span+2*span*k/(n-1):0);
+    if(!n)return;
     list.forEach((p,k)=>{const sy=ys[k],x=cx+side*R*Math.sqrt(1-sy*sy),y=cy+R*sy;ringPos[p.name]={x,y,a:Math.atan2(sy,side*Math.sqrt(1-sy*sy))*180/Math.PI}});
-    const h=(2*span/(n-1))/2*.9,e0=Math.asin(Math.max(-1,-span-h)),e1=Math.asin(Math.min(1,span+h));
+    const h=(n>1?(2*span/(n-1))/2*.9:.2),e0=Math.asin(Math.max(-1,-span-h)),e1=Math.asin(Math.min(1,span+h));
     const pt=t=>[cx+side*R*Math.cos(t),cy+R*Math.sin(t)];
     const [x0,y0]=pt(e0),[x1,y1]=pt(e1);
     el("path",{d:`M${x0} ${y0} A${R} ${R} 0 0 ${side>0?1:0} ${x1} ${y1}`,fill:"none",stroke:"#15181B","stroke-width":9,"stroke-dasharray":band==="b"?"none":"2 6"},s);
@@ -470,7 +536,7 @@ function renderRel(){
     let x,y=P_.y-H/2,align="left";
     if(c>0){x=P_.x+18;}else{x=P_.x-18-W;align="right"}
     el("circle",{cx:P_.x,cy:P_.y,r:7,fill:p.group==="business"?"#15181B":"#fff",stroke:"#15181B","stroke-width":3},gR);
-    const f=fo(gR,x,y,W,H,`<button class="node pill s-${p.problem.s}" data-n="${esc(p.name)}" style="text-align:${align}" aria-label="${esc(p.short)}. Select to see relations."><div class="nm">${esc(p.short)}</div></button>`);
+    const f=fo(gR,x,y,W,H,`<button class="node pill s-${p.problem.s}${longCls(p.short)}" title="${esc(p.short)}" data-n="${esc(p.name)}" style="text-align:${align}" aria-label="${esc(p.short)}. Select to see relations."><div class="nm">${esc(p.short)}</div></button>`);
     const b=f.querySelector("button");
     b.onclick=()=>{if(S.relSel===p.name)zoomInto(p.name,b);else selectRel(p.name)};
     b.onmouseenter=()=>{if(!S.relSel)highlight(p.name)};b.onmouseleave=()=>{if(!S.relSel)highlight(null)};
@@ -508,6 +574,7 @@ function fillAside(name){
   const a=$("#aside");
   const chips=Object.keys(KIND).map(k=>`<button class="chip" data-k="${k}" aria-pressed="${relOn[k]}">${kindSVG(k,44)}${KIND[k].label}</button>`).join("");
   let h=`<div class="chips" role="group" aria-label="Show relation kinds">${chips}</div>`;
+  if(!D.steps_done)h+=`<div class="pending" style="margin-bottom:12px">steps: not yet worked out. No model-found relations yet; run step 3, then export again.</div>`;
   if(!name){h+=`<h3>Pick a part</h3><p style="margin:0;color:#4F555B">Select a part on the ring to see how it relates to the others. Select it again to zoom into it. Click a line to read that relation.</p>`}
   else{
     const p=byName[name];
@@ -550,14 +617,16 @@ function renderL1(name){
   const order=["comes-first","hands-over","covers-for","shares","pulls-against"];
   const rels=p.rels.map((r,i)=>({r,i})).sort((a,b)=>order.indexOf(a.r.kind)-order.indexOf(b.r.kind));
   const relh=rels.map(({r,i})=>`<li><button class="item s-${r.s}" data-ri="${i}">
-    <div class="relhead">${kindSVG(r.kind,56)}<span><span class="kd">${esc(p.short)} ${KIND[r.kind].label}</span><br><span class="to">${esc(byName[r.to].short)}</span></span></div>
+    <div class="relhead">${kindSVG(r.kind,56)}<span><span class="kd">This part ${KIND[r.kind].label}</span><br><span class="to">${esc(byName[r.to].short)}</span></span></div>
     <div class="st">${esc(r.t)}</div>
     <div class="meta">${tag(r.s)}<span>${esc(sigLine(name,r.to))}</span></div></button>
     <button class="goto" data-go="${esc(r.to)}" style="margin:3px 0 0 4px">Go to ${esc(byName[r.to].short)}</button></li>`).join("");
-  l.innerHTML=`<div class="l1in"><h2 tabindex="-1">${esc(p.short)}</h2><div class="sub">${p.sub?esc(p.sub)+". ":""}${p.group==="infra"?"Infrastructure part":"Business part"}.</div>
+  const pend=p.steps_state==="done"?null:(p.steps_state==="missing"?"steps: not yet worked out":"steps: "+p.steps_state+(p.steps_note?" ("+p.steps_note+")":""));
+  const ob=p.owner.rejected||p.owner.confirmed||p.owner.edited?`<div class="ownbox">${p.owner.rejected?"<b>You rejected this part.</b>Step 3 skipped it.":p.owner.confirmed?"<b>You confirmed this part.</b>":""}${p.owner.edited?`<b${p.owner.confirmed||p.owner.rejected?' style="margin-top:8px"':""}>Your own wording</b>${esc(p.owner.edited)}`:""}</div>`:"";
+  l.innerHTML=`<div class="l1in"><h2 tabindex="-1">${esc(p.short)}</h2><div class="sub">${p.sub?esc(p.sub)+". ":""}${p.group==="infra"?"Infrastructure part":"Business part"} (${esc(p.kind||"unknown kind")}). ${p.files?p.files+" files, "+p.commits+" commits.":""}</div>${ob}
   <div class="trio">${stmtBlock("What it does",p.does,"does")}${stmtBlock("The problem it solves for Q",p.problem,"problem")}${stmtBlock("Why it exists",p.why,"why")}</div>
-  <div class="cols"><div><h3 class="col">How it works, in order</h3><ol class="steps">${steps}</ol></div>
-  <div><h3 class="col">How it relates to other parts</h3><ul class="rels">${relh}</ul></div></div></div>`;
+  <div class="cols"><div><h3 class="col">How it works, in order</h3>${pend?`<div class="pending">${esc(pend)}</div>`:p.steps.length?`<ol class="steps">${steps}</ol>`:'<div class="pending">No steps were found.</div>'}</div>
+  <div><h3 class="col">How it relates to other parts</h3>${pend?`<div class="pending">${esc(pend)}</div>`:p.rels.length?`<ul class="rels">${relh}</ul>`:'<div class="pending">No relations to other parts were found.</div>'}</div></div></div>`;
   l.querySelectorAll(".stmt").forEach(b=>b.onclick=()=>{const k=b.dataset.k;
     const titles={does:"What it does",problem:"The problem it solves for Q",why:"Why it exists"};
     openL2(stmtDesc(p.short,titles[k],p[k],titles[k]),b)});
@@ -610,15 +679,39 @@ function renderL2(d){
 function setTab(t,instant){
   if(S.busy&&!instant)return;
   S.tab=t;
-  $("#tab-dom").setAttribute("aria-pressed",t==="dom");$("#tab-rel").setAttribute("aria-pressed",t==="rel");
-  show("#v-l0",t==="dom");show("#v-rel",t==="rel");
+  ["dom","rel","open"].forEach(k=>$("#tab-"+k).setAttribute("aria-pressed",t===k));
+  show("#v-l0",t==="dom");show("#v-rel",t==="rel");show("#v-open",t==="open");
   if(t==="rel"){S.relSel=null;highlight(null);fillAside(null);document.querySelectorAll("#gR button.node").forEach(b=>b.style.boxShadow="")}
   crumbs();
 }
 $("#tab-dom").onclick=()=>{if(S.view==="l0")setTab("dom")};
 $("#tab-rel").onclick=()=>{if(S.view==="l0")setTab("rel")};
+$("#tab-open").onclick=()=>{if(S.view==="l0")setTab("open")};
 
-fetch("sample-data.json").then(r=>r.json()).then(d=>{D=d;setup();renderL0();renderRel();fillAside(null);crumbs();setBob(0);window.__ready=true});
+function renderOpen(){
+  const g=D.generated,c=D.counts||{},u=D.unplaced,r=D.reasons;
+  const fact=(k,v)=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`;
+  let f="";
+  f+=fact("Parts",`${D.parts.length}`);
+  if(r){f+=fact("Why each part solves its problem",`${r.problem.stated} stated, ${r.problem.unknown} unknown`);
+    f+=fact("Why each part exists",`${r.why.stated} stated, ${r.why.unknown} unknown`)}
+  if(u)f+=fact("Belong to no part",`${u.runs} of ${u.of_runs} things that run, ${u.guards} of ${u.of_guards} rules and guards`);
+  if(c.files_read!==undefined)f+=fact("Files read",`${c.files_read} (${c.files_left_out} left out)`);
+  if(c.dropped!==undefined)f+=fact("Thrown away",`${c.dropped+c.steps_dropped} statements with no valid citation, ${c.bad_citations+c.steps_bad_citations} citations that did not match`);
+  if(c.inferred_reasons_dropped)f+=fact("Reasons turned to unknown",`${c.inferred_reasons_dropped} (an inferred reason is not kept)`);
+  if(D.steps_done===false)f+=fact("Steps","not yet worked out");
+  const gaps=D.gaps.length?D.gaps.map((x,i)=>`<button class="item s-${x.s}" data-gi="${i}"><div class="st">${esc(x.t||"(unknown)")}</div><div class="meta">${tag(x.s)}<span>${x.c.length?x.c.length+" place"+(x.c.length>1?"s":"")+" cited":"nothing cited"}</span></div></button>`).join(""):`<p class="pending">Nothing was reported. That is not proof that nothing is wrong.</p>`;
+  const qs=D.questions.length?`<ol>${D.questions.map(q=>`<li>${esc(q)}</li>`).join("")}</ol>`:`<p class="pending">No questions.</p>`;
+  $("#v-open").innerHTML=`<div class="openin"><h2 tabindex="-1">Open questions and honest gaps</h2><dl class="facts">${f}</dl><h3>What does not add up</h3>${gaps}<h3>Questions for you</h3>${qs}</div>`;
+  $("#v-open").querySelectorAll("[data-gi]").forEach(b=>b.onclick=()=>{const x=D.gaps[+b.dataset.gi];
+    openL2({kind:"What does not add up",title:"A place where it does not add up",rec:x,crumb:"Does not add up"},b)});
+}
+
+fetch("/graph.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw new Error("the server answered "+r.status);return r.json()}).then(d=>{
+  if(!d||typeof d!=="object"||Array.isArray(d))throw new Error("this is not a graph file");
+  if(d.schema>1)throw new Error("this graph file is from a newer plumb (schema "+d.schema+")");
+  D=d;setup();renderL0();renderRel();renderOpen();fillAside(null);crumbs();setBob(0);window.__ready=true;
+}).catch(e=>{$("#stage").innerHTML='<div class="errbox"><b>Cannot show the graph.</b> '+esc(e.message)+"</div>";window.__error=String(e)});
 </script>
 </body>
 </html>

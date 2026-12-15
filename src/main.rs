@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use plumb::model::{ClaudeCli, Model, Saved};
-use plumb::{config, corrections, gather, propose, relate, report, steps, Result};
+use plumb::{config, corrections, export, gather, propose, relate, report, serve, steps, Result};
 
 const USAGE: &str = "plumb: what does this repository solve, for whom, and with which parts?
 
@@ -15,6 +15,9 @@ const USAGE: &str = "plumb: what does this repository solve, for whom, and with 
   plumb correct <dir> part <name> confirm|reject|edit [text]
   plumb recheck <dir> [--config FILE]     check the saved answer again, no model
   plumb report <dir>
+  plumb export <dir> [--out FILE] [--config FILE]
+               one self-contained graph file from a result folder, no model
+  plumb serve  <graph-file> [--port N]    show it as a local website, no model
 
 gather uses no model and writes only to plumb's own folder
 (~/.local/share/plumb/, or --out). The config file (default config.toml there)
@@ -31,6 +34,7 @@ struct Args {
     step: Option<String>,
     effort: Option<String>,
     min_cochange: Option<usize>,
+    port: Option<u16>,
     rest: Vec<String>,
 }
 
@@ -53,6 +57,13 @@ fn parse(args: impl Iterator<Item = String>, allowed: &[&str]) -> Result<Args> {
                 "--rev" => a.rev = Some(value),
                 "--step" => a.step = Some(value),
                 "--effort" => a.effort = Some(value),
+                "--port" => {
+                    a.port = Some(
+                        value
+                            .parse()
+                            .map_err(|_| format!("{arg}: not a port: {value}"))?,
+                    )
+                }
                 "--min-cochange" => {
                     a.min_cochange = Some(
                         value
@@ -317,6 +328,41 @@ fn run() -> Result<()> {
             let a = parse(args, &[])?;
             no_rest(&a)?;
             println!("{}", report::write(&a.target.ok_or(USAGE)?)?.display());
+        }
+        "export" => {
+            let a = parse(args, &["--out", "--config"])?;
+            no_rest(&a)?;
+            let dir = a.target.ok_or(USAGE)?;
+            let (config, _) = config::load(a.config.as_deref())?;
+            let s = export::export(&dir, a.out.as_deref(), &config)?;
+            println!(
+                "exported {} parts, {} steps, {} relations, {} citations{}",
+                s.parts,
+                s.steps,
+                s.relations,
+                s.citations,
+                if s.steps_done {
+                    ""
+                } else {
+                    " (steps: not yet worked out)"
+                }
+            );
+            println!("  graph file {}", s.path.display());
+            println!("  next       plumb serve {}", s.path.display());
+        }
+        "serve" => {
+            let a = parse(args, &["--port"])?;
+            no_rest(&a)?;
+            let file = a.target.ok_or(USAGE)?;
+            let server = match a.port {
+                Some(p) => serve::bind(&file, p)?,
+                None => serve::bind_default(&file)?,
+            };
+            serve::install_interrupt_handler();
+            println!("serving {} at {}", file.display(), server.url());
+            println!("only this machine can reach it; Ctrl-C stops it");
+            server.run(&serve::INTERRUPTED)?;
+            println!("stopped");
         }
         "help" | "--help" | "-h" => println!("{USAGE}"),
         _ => return Err(USAGE.into()),
