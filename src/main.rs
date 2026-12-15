@@ -3,16 +3,23 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use plumb::model::{ClaudeCli, Model, Saved};
-use plumb::{config, corrections, export, gather, propose, relate, report, serve, steps, Result};
+use plumb::{
+    config, corrections, decisions, export, gather, owner, propose, relate, report, serve, steps,
+    Result,
+};
 
 const USAGE: &str = "plumb: what does this repository solve, for whom, and with which parts?
 
   plumb gather <repo> [--out DIR] [--rev REV] [--config FILE]
-  plumb build  <dir>  --max-usd N [--step 2|3] [--effort LEVEL] [--yes] [--config FILE]
+  plumb build  <dir>  --max-usd N [--step 2|3|4] [--effort LEVEL] [--yes] [--config FILE]
                step 2 (default): problem and parts; run again to add missed parts
                step 3: how each part works and how parts relate, under one shared cap
+               step 4: decisions and bets, and the gaps, under one shared cap
   plumb relate <dir> [--min-cochange N]   computed relations between parts, no model
   plumb correct <dir> part <name> confirm|reject|edit [text]
+  plumb correct <dir> bet <id> confirm|reject|edit [text]
+  plumb apply-owner <dir> [--owner FILE]  copy what the owner typed in the viewer
+               (the problem, marks, answers) into the result folder, no model
   plumb recheck <dir> [--config FILE]     check the saved answer again, no model
   plumb report <dir>
   plumb export <dir> [--out FILE] [--config FILE]
@@ -35,6 +42,7 @@ struct Args {
     effort: Option<String>,
     min_cochange: Option<usize>,
     port: Option<u16>,
+    owner: Option<PathBuf>,
     rest: Vec<String>,
 }
 
@@ -53,6 +61,7 @@ fn parse(args: impl Iterator<Item = String>, allowed: &[&str]) -> Result<Args> {
             let value = args.next().ok_or_else(|| format!("{arg} needs a value"))?;
             match arg.as_str() {
                 "--out" => a.out = Some(value.into()),
+                "--owner" => a.owner = Some(value.into()),
                 "--config" => a.config = Some(value.into()),
                 "--rev" => a.rev = Some(value),
                 "--step" => a.step = Some(value),
@@ -182,8 +191,8 @@ fn run() -> Result<()> {
             let dir = a.target.clone().ok_or(USAGE)?;
             let max = a.max_usd.ok_or("build needs a spending cap: --max-usd N")?;
             let step = a.step.clone().unwrap_or_else(|| "2".into());
-            if step != "2" && step != "3" {
-                return Err(format!("--step must be 2 or 3, not {step}"));
+            if !["2", "3", "4"].contains(&step.as_str()) {
+                return Err(format!("--step must be 2, 3 or 4, not {step}"));
             }
             let (config, _) = config::load(a.config.as_deref())?;
             let mut plan = propose::plan(&dir, &config)?;
@@ -194,7 +203,7 @@ fn run() -> Result<()> {
             }
             let built_before: Option<propose::Built> =
                 gather::read_json(&dir.join("build.json")).ok();
-            if step == "3" {
+            if step == "3" || step == "4" {
                 let built = built_before
                     .filter(|b| b.snapshot == propose::snapshot_id(plan.manifest_ref()))
                     .ok_or("no current step 2 result; run `plumb build --step 2` first")?;
@@ -208,6 +217,46 @@ fn run() -> Result<()> {
                         relate::MIN_COCHANGE,
                     )?,
                 };
+                if step == "4" {
+                    let (records, calls) = decisions::preview(&plan);
+                    println!("To be sent to {}:", model.name());
+                    println!(
+                        "  {calls} calls: one for each cluster of the {records} decision records (up to {} at a time), and one on the whole",
+                        steps::PARALLEL
+                    );
+                    println!("  on request   any of {} masked files", plan.files);
+                    if plan.corrections.problem_owner.is_some() {
+                        println!("  includes     the problem as you wrote it, marked as yours");
+                    }
+                    println!("  spending cap ${max}, shared by every call");
+                    confirm(a.yes)?;
+                    let done = decisions::run(
+                        &plan,
+                        &built,
+                        &computed,
+                        &model,
+                        &steps::Options {
+                            max_usd: max,
+                            parallel: steps::PARALLEL,
+                            effort: a.effort.as_deref(),
+                        },
+                    )?;
+                    let bets = done.decisions.iter().filter(|d| d.bet == "novel").count();
+                    println!(
+                        "decisions: {} found, {bets} look like bets; {} questions for you; {} calls, ${:.2} of ${max}, {} statements dropped, {} citations failed, {} inferred reasons dropped",
+                        done.decisions.len(),
+                        done.counterfactuals.len(),
+                        done.calls,
+                        done.spent_usd,
+                        done.dropped.len(),
+                        done.bad_citations.len(),
+                        done.inferred_reasons_dropped
+                    );
+                    if let Some(why) = done.stopped {
+                        println!("{why}");
+                    }
+                    return Ok(());
+                }
                 let parts = built
                     .parts
                     .iter()
@@ -283,7 +332,8 @@ fn run() -> Result<()> {
             let a = parse(args, &[])?;
             let dir = a.target.ok_or(USAGE)?;
             let mut rest = a.rest.into_iter();
-            if rest.next().as_deref() != Some("part") {
+            let what = rest.next().ok_or(USAGE)?;
+            if what != "part" && what != "bet" {
                 return Err(USAGE.into());
             }
             let name = rest.next().ok_or(USAGE)?;
@@ -293,10 +343,48 @@ fn run() -> Result<()> {
                 "edit" => corrections::Action::Edit(rest.collect::<Vec<_>>().join(" ")),
                 _ => return Err(USAGE.into()),
             };
-            let built: propose::Built = gather::read_json(&dir.join("build.json"))?;
-            let known: Vec<String> = built.parts.iter().map(|p| p.name.clone()).collect();
-            corrections::correct(&dir, &name, action, &known)?;
+            if what == "bet" {
+                let known: Vec<String> = decisions::load(&dir)
+                    .map(|d| d.decisions.iter().map(|d| d.id.clone()).collect())
+                    .ok_or("no decisions yet; run `plumb build --step 4` first")?;
+                corrections::correct_bet(&dir, &name, action, &known)?;
+            } else {
+                let built: propose::Built = gather::read_json(&dir.join("build.json"))?;
+                let known: Vec<String> = built.parts.iter().map(|p| p.name.clone()).collect();
+                corrections::correct(&dir, &name, action, &known)?;
+            }
             println!("recorded in {}", dir.join("corrections.json").display());
+        }
+        "apply-owner" => {
+            let a = parse(args, &["--owner"])?;
+            no_rest(&a)?;
+            let dir = a.target.ok_or(USAGE)?;
+            let file = a
+                .owner
+                .unwrap_or_else(|| owner::path_for(&dir.join(export::FILE)));
+            let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+            if bytes.len() > owner::MAX_BODY {
+                return Err(format!("{} is too large", file.display()));
+            }
+            let saved =
+                owner::Owner::parse(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+            let done = owner::apply(&dir, &saved)?;
+            println!(
+                "applied from {}: problem {}, {} part marks or edits, {} bet marks or edits, {} answers",
+                file.display(),
+                done.problem,
+                done.parts,
+                done.bets,
+                done.answers
+            );
+            for id in &done.skipped {
+                println!("  skipped {id}: no such part or bet in this result");
+            }
+            println!("recorded in {}", dir.join("corrections.json").display());
+            println!(
+                "  next       plumb report {0}; plumb export {0}",
+                dir.display()
+            );
         }
         "recheck" => {
             let a = parse(args, &["--config"])?;
@@ -347,6 +435,11 @@ fn run() -> Result<()> {
                     " (steps: not yet worked out)"
                 }
             );
+            if s.decisions_done {
+                println!("  decisions  {}", s.decisions);
+            } else {
+                println!("  decisions  not yet found (step 4)");
+            }
             println!("  graph file {}", s.path.display());
             println!("  next       plumb serve {}", s.path.display());
         }
@@ -361,6 +454,10 @@ fn run() -> Result<()> {
             serve::install_interrupt_handler();
             println!("serving {} at {}", file.display(), server.url());
             println!("only this machine can reach it; Ctrl-C stops it");
+            println!(
+                "what you type in the page is saved to {}",
+                server.owner_file().display()
+            );
             server.run(&serve::INTERRUPTED)?;
             println!("stopped");
         }

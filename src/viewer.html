@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="plumb-token" content="__PLUMB_TOKEN__">
 <link rel="icon" href="data:,">
 <title>plumb: zoomable graph</title>
 <style>
@@ -171,6 +172,27 @@ footer.gen{padding:5px 28px;border-top:1px solid var(--rule);font:13px var(--san
 .ownbox b{display:block;margin-bottom:3px}
 .pending{font:17px var(--sans);font-style:italic;padding:12px 14px;border:2px dotted var(--ink);background:var(--card)}
 .errbox{padding:40px;font:18px var(--sans)}
+.qa{display:block;width:100%;font:16px/1.4 var(--sans);color:var(--ink);background:var(--card);border:2px solid var(--ink);padding:8px 10px;min-height:88px;resize:vertical}
+.qbox{margin:0 0 20px;padding:10px 14px;border:2px solid var(--ink);background:var(--card)}
+.qbox .qt{font:650 17px/1.35 var(--sans);margin:0 0 8px}
+.rowbtn{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.rowbtn .note{font:14px var(--sans);color:var(--graphite)}
+.rowbtn .btn{margin:0}
+.markrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 16px;font:15px var(--sans)}
+.mk{font:700 15px var(--sans);background:var(--card);border:2px solid var(--ink);padding:4px 12px}
+.mk[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.mk[data-w=reject][aria-pressed=true]{text-decoration:line-through}
+.bet{font:700 13px var(--sans);display:inline-flex;gap:5px;align-items:center;border:1.5px solid var(--ink);padding:0 6px;background:var(--card);white-space:nowrap}
+.bet.novel{border-width:3px;border-style:double}
+.bet.unclear{border-style:dotted}
+.dgroup{font:700 19px var(--sans);margin:22px 0 8px;border-bottom:2px solid var(--ink);padding-bottom:4px}
+.fld{margin:0 0 12px;font:17px/1.4 var(--sans)}
+.fld h3{margin:12px 0 4px!important}
+.fld .none{font-style:italic}
+.sigs{margin:0;padding-left:20px;font:15.5px/1.4 var(--sans)}
+.dnote{font:15px var(--sans);color:var(--graphite);margin:0 0 12px}
+footer.gen .sv{margin-left:auto;font-weight:700;color:var(--ink)}
+footer.gen .sv.err{text-decoration:underline wavy}
 .sub{overflow-wrap:anywhere}
 .l1 h2,.l2in h2{overflow-wrap:anywhere}
 .item .vt,.item .nn,.item .st,.relhead .to{overflow-wrap:anywhere}
@@ -184,6 +206,7 @@ footer.gen{padding:5px 28px;border-top:1px solid var(--rule);font:13px var(--san
   <div class="tabs" role="group" aria-label="View">
     <button id="tab-dom" aria-pressed="true">Business domain</button>
     <button id="tab-rel" aria-pressed="false">Whole-system relations</button>
+    <button id="tab-dec" aria-pressed="false">Decisions and bets</button>
     <button id="tab-open" aria-pressed="false">Open questions</button>
   </div>
   <div class="legend" aria-label="How to read status">
@@ -207,12 +230,13 @@ footer.gen{padding:5px 28px;border-top:1px solid var(--rule);font:13px var(--san
       <svg id="svgR" viewBox="0 0 1200 1010" preserveAspectRatio="xMidYMid meet"></svg>
       <aside id="aside"></aside>
     </section>
+    <section class="view" id="v-dec" aria-label="Decisions and bets"></section>
     <section class="view" id="v-open" aria-label="Open questions"></section>
     <section class="view l1" id="l1" aria-label="One part"></section>
     <section class="view" id="l2" aria-label="Detail"></section>
   </main>
 </div>
-<footer class="gen" id="gen"></footer>
+<footer class="gen"><span id="gen" style="display:contents"></span><span class="sv" id="savestat" role="status" aria-live="polite"></span></footer>
 
 <script>
 "use strict";
@@ -259,8 +283,21 @@ function norm(r){if(!r||typeof r!=="object")r={};r.s=STATUSES.includes(r.s)?r.s:
   r.c=(Array.isArray(r.c)?r.c:[]).filter(c=>c&&typeof c==="object").map(c=>({p:String(c.p??""),l:String(c.l??""),q:String(c.q??"")}));return r}
 function setup(){
   D.generated=D.generated||{};
-  ["parts","imports","cochange","shared","cross","gaps","questions"].forEach(k=>{if(!Array.isArray(D[k]))D[k]=[]});
+  ["parts","imports","cochange","shared","cross","gaps","questions","decisions","counterfactuals","open_questions"].forEach(k=>{if(!Array.isArray(D[k]))D[k]=[]});
+  if(!D.answers||typeof D.answers!=="object"||Array.isArray(D.answers))D.answers={};
+  if(!D.open_questions.length)D.open_questions=D.questions.map((t,i)=>({id:"q:legacy-"+i,t:String(t)}));
+  D.open_questions=D.open_questions.filter(q=>q&&typeof q.id==="string").map(q=>({id:q.id,t:String(q.t??"")}));
+  D.counterfactuals=D.counterfactuals.filter(q=>q&&typeof q.id==="string").map(q=>({id:q.id,t:String(q.t??""),part:q.part||null}));
+  D.decisions_done=D.decisions_done===true;
+  D.holes=D.holes&&typeof D.holes==="object"?D.holes:null;
   D.x=norm(D.x);D.p=norm(D.p);D.q=norm(D.q);D.gaps=D.gaps.map(norm);
+  if(D.p.s==="unknown")D.p.by=undefined;else D.p.by=D.p.by==="owner"?"owner":undefined;
+  D.p0=D.p;
+  D.decisions=D.decisions.filter(x=>x&&typeof x.id==="string").map(x=>{
+    x.choice=norm(x.choice);x.reason=norm(x.reason);x.expected=norm(x.expected);x.fared=norm(x.fared);x.basis=norm(x.basis);
+    x.alts=(Array.isArray(x.alts)?x.alts:[]).map(norm);x.parts=Array.isArray(x.parts)?x.parts.map(String):[];
+    x.signals=Array.isArray(x.signals)?x.signals.filter(g=>g&&typeof g==="object").map(g=>({k:String(g.k||""),t:String(g.t||"")})):[];
+    x.bet=["novel","settled"].includes(x.bet)?x.bet:"unclear";x.owner0=x.owner||{};x.owner=x.owner0;return x});
   if(D.steps_done===undefined)D.steps_done=D.parts.some(p=>Array.isArray(p.steps)&&p.steps.length);
   D.parts.forEach(p=>{
     p.name=String(p.name);p.short=String(p.short||p.name);p.group=p.group==="infra"?"infra":"business";
@@ -268,7 +305,7 @@ function setup(){
     p.steps=(Array.isArray(p.steps)?p.steps:[]).map(s=>{s=norm(s);s.verb=String(s.verb||"step");s.nouns=Array.isArray(s.nouns)?s.nouns.map(String):[];return s});
     p.rels=(Array.isArray(p.rels)?p.rels:[]).map(norm).filter(r=>KIND[r.kind]);
     p.hot=Array.isArray(p.hot)?p.hot:[];p.files=+p.files||0;p.commits=+p.commits||0;
-    p.owner=p.owner||{};p.steps_state=p.steps_state||(p.steps.length?"done":D.steps_done?"failed":"missing");
+    p.owner=p.owner||{};p.owner0=p.owner;p.key=String(p.key||p.name.split(/\s+/).filter(Boolean).join(" ").toLowerCase());p.steps_state=p.steps_state||(p.steps.length?"done":D.steps_done?"failed":"missing");
     byName[p.name]=p;
   });
   D.parts.forEach(p=>p.rels=p.rels.filter(r=>byName[r.to]));
@@ -287,11 +324,84 @@ function setup(){
   if(g.exported)bits.push("exported "+g.exported);
   if(g.plumb)bits.push("plumb "+g.plumb+(D.schema?", schema "+D.schema:""));
   if(!D.steps_done)bits.push("steps: not yet worked out");
+  if(!D.decisions_done)bits.push("decisions: not yet found");
   if(D.note&&!bits.length)bits.push(D.note);
   $("#gen").innerHTML=bits.map(b=>`<span>${esc(b)}</span>`).join("");
 }
 const longCls=n=>n.length>38?" long":"";
 const ownMark=p=>p.owner.rejected?'<span class="own rej">Rejected by you</span>':p.owner.confirmed?'<span class="own">Confirmed by you</span>':p.owner.edited?'<span class="own">Edited by you</span>':"";
+
+/* ---------- the owner's own words ---------- */
+const TOKEN=(document.querySelector('meta[name="plumb-token"]')||{}).content||"";
+const CAN_WRITE=/^[0-9a-f]{32,}$/.test(TOKEN);
+let OWNER={p:"",answers:{},marks:{},edits:{}};
+let saving=false,dirty=false;
+function setSave(t,err){const e=$("#savestat");if(e){e.textContent=t;e.classList.toggle("err",!!err)}}
+async function loadOwner(){
+  let o={};
+  try{const r=await fetch("/owner.json",{cache:"no-store"});if(r.ok)o=await r.json()}catch(e){}
+  const m=x=>x&&typeof x==="object"&&!Array.isArray(x)?x:{};
+  OWNER={p:typeof o.p==="string"?o.p:"",answers:{...D.answers,...m(o.answers)},marks:m(o.marks),edits:m(o.edits)};
+  if(!OWNER.p&&D.p0.by==="owner")OWNER.p=D.p0.t;
+  applyOwner();
+  if(!CAN_WRITE)setSave("Typing is not saved: this page was not served by plumb serve.",true);
+}
+function applyOwner(){
+  D.p=OWNER.p?{s:"stated",t:OWNER.p,c:[],by:"owner"}:D.p0;
+  D.parts.forEach(p=>{
+    const o={...p.owner0},m=OWNER.marks["part:"+p.key],e=OWNER.edits["part:"+p.key];
+    if(m==="confirm"){o.confirmed=true;o.rejected=false}else if(m==="reject"){o.rejected=true;o.confirmed=false}else if(m===""){o.confirmed=false;o.rejected=false}
+    if(e)o.edited=e;p.owner=o});
+  D.decisions.forEach(x=>{
+    const o={...x.owner0},m=OWNER.marks["bet:"+x.id];
+    if(m==="confirm"){o.confirmed=true;o.rejected=false}else if(m==="reject"){o.rejected=true;o.confirmed=false}else if(m===""){o.confirmed=false;o.rejected=false}
+    x.owner=o});
+}
+async function saveOwner(){
+  if(!CAN_WRITE){setSave("Typing is not saved: this page was not served by plumb serve.",true);return}
+  dirty=true;if(saving)return;saving=true;
+  while(dirty){dirty=false;
+    try{
+      const r=await fetch("/owner.json",{method:"PUT",headers:{"Content-Type":"application/json","X-Plumb-Token":TOKEN},
+        body:JSON.stringify({v:1,p:OWNER.p,answers:OWNER.answers,marks:OWNER.marks,edits:OWNER.edits})});
+      if(!r.ok)throw new Error(r.status+" "+(await r.text()).slice(0,120));
+      setSave("Saved "+new Date().toLocaleTimeString()+" to the owner file next to the graph",false);
+    }catch(e){setSave("Not saved: "+e.message,true)}
+  }
+  saving=false;
+}
+const mkWord={confirm:"Confirm",reject:"Reject"};
+function markBar(id){
+  const cur=OWNER.marks[id]||"";
+  return `<span class="markbar" role="group" aria-label="Your judgement">${["confirm","reject"].map(w=>`<button class="mk" data-mk="${esc(id)}" data-w="${w}" aria-pressed="${cur===w}">${mkWord[w]}${cur===w?"ed":""}</button>`).join("")}</span>`;
+}
+function refreshOwnerUI(focusSel){
+  applyOwner();renderL0();renderRel();renderDec();renderOpen();
+  if(S.part){const l=$("#l1"),y=l.scrollTop;renderL1(S.part);l.scrollTop=y}
+  const f=focusSel&&document.querySelector(focusSel);f&&f.focus({preventScroll:true});
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest&&e.target.closest("button.mk");
+  if(b){e.stopPropagation();const id=b.dataset.mk,w=b.dataset.w;
+    OWNER.marks[id]=OWNER.marks[id]===w?"":w;
+    if(S.view==="l2"&&S.item&&S.item.decId===id.slice(4)){applyOwner();refreshL2Marks()}
+    refreshOwnerUI(`.mk[data-mk="${CSS.escape(id)}"][data-w="${w}"]`);saveOwner();return}
+  const q=e.target.closest&&e.target.closest("button.qsave");
+  if(q){const id=q.dataset.q,t=document.querySelector(`textarea.qa[data-q="${CSS.escape(id)}"]`);if(t){setAnswer(id,t.value)}return}
+},true);
+document.addEventListener("change",e=>{const t=e.target;if(t.classList&&t.classList.contains("qa")&&t.dataset.q)setAnswer(t.dataset.q,t.value)});
+function setAnswer(id,text){
+  text=text.trim();if((OWNER.answers[id]||"")===text&&text==="")return;
+  if(text)OWNER.answers[id]=text;else delete OWNER.answers[id];
+  saveOwner();
+}
+function qBox(id,text,label){
+  const v=OWNER.answers[id]||"";
+  return `<div class="qbox"><div class="qt">${esc(text)}</div><label for="qa-${esc(id)}" class="dnote" style="display:block;margin:0 0 4px">${esc(label)}</label>
+  <textarea class="qa" id="qa-${esc(id)}" data-q="${esc(id)}" maxlength="4000">${esc(v)}</textarea>
+  <div class="rowbtn"><button class="btn qsave" data-q="${esc(id)}">Save answer</button><span class="note">${CAN_WRITE?"Saved in a file next to the graph, never sent to a model unless you run a build.":"Not saved: this page was not served by plumb serve."}</span></div></div>`;
+}
+function refreshL2Marks(){const m=document.querySelector("#l2 .markrow .markbar");if(m&&S.item&&S.item.decId)m.outerHTML=markBar("bet:"+S.item.decId)}
 
 /* ---------- zoom engine ---------- */
 const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
@@ -313,7 +423,7 @@ function setBob(lv){$("#bob").style.top=[16,48,80][lv]+"%"}
 function crumbs(){
   const c=[];const home=S.tab==="rel"||S.from==="rel"&&S.view!=="l0"?"rel":"dom";
   const top=(S.view==="l0"?S.tab:S.from);
-  c.push({t:{rel:"Whole-system relations",open:"Open questions"}[top]||"Business domain",f:()=>goUp(0)});
+  c.push({t:{rel:"Whole-system relations",dec:"Decisions and bets",open:"Open questions"}[top]||"Business domain",f:()=>goUp(0)});
   if(S.part)c.push({t:byName[S.part].short,f:()=>goUp(1)});
   if(S.item)c.push({t:S.item.crumb});
   const el=$("#crumbs");el.innerHTML="";
@@ -406,7 +516,7 @@ function up(){
   if(S.busy)return;
   if(S.view==="l2")closeL2();else if(S.view==="l1")zoomOut();
 }
-addEventListener("keydown",e=>{if(e.key==="Escape"){up()}});
+addEventListener("keydown",e=>{if(e.key==="Escape"){if(e.target&&/^(TEXTAREA|INPUT)$/.test(e.target.tagName))return;up()}});
 document.querySelectorAll("#rail .tick").forEach(b=>b.onclick=async()=>{
   const lv=+b.dataset.lv;
   if(S.view==="l2"&&lv<2){await closeL2();if(lv===0)await zoomOut()}
@@ -448,7 +558,7 @@ function renderL0(){
     const body=n.k==="p"&&s_==="unknown"
       ?`Not known yet. No document names the problem this system solves. The owner writes it here.`
       :esc(n.rec.t);
-    const f=fo(g,n.x,top.y,n.w,top.h,`<button class="node big s-${s_} ${n.k==="p"?"slot":""}" aria-label="${esc(n.label)}, ${STATUS[s_].word}. Open detail."><div class="nm">${esc(n.label)}</div><div class="tx">${body}</div><div class="ft">${tag(s_)}</div></button>`);
+    const f=fo(g,n.x,top.y,n.w,top.h,`<button class="node big s-${s_} ${n.k==="p"?"slot":""}" aria-label="${esc(n.label)}, ${STATUS[s_].word}${n.rec.by==="owner"?", written by you":""}. Open detail."><div class="nm">${esc(n.label)}</div><div class="tx">${body}</div><div class="ft">${tag(s_)}${n.rec.by==="owner"?' <span class="own">Written by you</span>':""}</div></button>`);
     f.querySelector("button").onclick=e=>openL2(stmtDesc("Business domain",n.title,n.rec,n.label.replace(/ \(.\)/,""),{slot:n.k==="p"}),e.currentTarget);
   });
   // bus
@@ -623,10 +733,16 @@ function renderL1(name){
     <button class="goto" data-go="${esc(r.to)}" style="margin:3px 0 0 4px">Go to ${esc(byName[r.to].short)}</button></li>`).join("");
   const pend=p.steps_state==="done"?null:(p.steps_state==="missing"?"steps: not yet worked out":"steps: "+p.steps_state+(p.steps_note?" ("+p.steps_note+")":""));
   const ob=p.owner.rejected||p.owner.confirmed||p.owner.edited?`<div class="ownbox">${p.owner.rejected?"<b>You rejected this part.</b>Step 3 skipped it.":p.owner.confirmed?"<b>You confirmed this part.</b>":""}${p.owner.edited?`<b${p.owner.confirmed||p.owner.rejected?' style="margin-top:8px"':""}>Your own wording</b>${esc(p.owner.edited)}`:""}</div>`:"";
+  const myDec=D.decisions.filter(x=>x.parts.includes(name));
+  const decHTML=!D.decisions_done?`<div class="pending">decisions: not yet found. Run step 4, then export again.</div>`
+    :myDec.length?`<ul class="rels">${myDec.map(x=>`<li>${decItem(x)}</li>`).join("")}</ul>`:'<div class="pending">No decision or bet was found for this part.</div>';
   l.innerHTML=`<div class="l1in"><h2 tabindex="-1">${esc(p.short)}</h2><div class="sub">${p.sub?esc(p.sub)+". ":""}${p.group==="infra"?"Infrastructure part":"Business part"} (${esc(p.kind||"unknown kind")}). ${p.files?p.files+" files, "+p.commits+" commits.":""}</div>${ob}
+  <div class="markrow"><span>Your judgement of this part:</span>${markBar("part:"+p.key)}</div>
   <div class="trio">${stmtBlock("What it does",p.does,"does")}${stmtBlock("The problem it solves for Q",p.problem,"problem")}${stmtBlock("Why it exists",p.why,"why")}</div>
   <div class="cols"><div><h3 class="col">How it works, in order</h3>${pend?`<div class="pending">${esc(pend)}</div>`:p.steps.length?`<ol class="steps">${steps}</ol>`:'<div class="pending">No steps were found.</div>'}</div>
-  <div><h3 class="col">How it relates to other parts</h3>${pend?`<div class="pending">${esc(pend)}</div>`:p.rels.length?`<ul class="rels">${relh}</ul>`:'<div class="pending">No relations to other parts were found.</div>'}</div></div></div>`;
+  <div><h3 class="col">How it relates to other parts</h3>${pend?`<div class="pending">${esc(pend)}</div>`:p.rels.length?`<ul class="rels">${relh}</ul>`:'<div class="pending">No relations to other parts were found.</div>'}</div></div>
+  <h3 class="col" style="margin:28px 0 12px;font:700 20px var(--sans);border-bottom:2px solid var(--ink);padding-bottom:6px">Decisions and bets in this part</h3>${decHTML}</div>`;
+  l.querySelectorAll("[data-di]").forEach(b=>b.onclick=()=>openL2(decDesc(D.decisions.find(x=>x.id===b.dataset.di)),b));
   l.querySelectorAll(".stmt").forEach(b=>b.onclick=()=>{const k=b.dataset.k;
     const titles={does:"What it does",problem:"The problem it solves for Q",why:"Why it exists"};
     openL2(stmtDesc(p.short,titles[k],p[k],titles[k]),b)});
@@ -636,12 +752,58 @@ function renderL1(name){
   l.querySelectorAll("[data-go]").forEach(b=>b.onclick=async()=>{if(S.busy)return;await zoomOut();S.tab="dom";setTab("dom",true);
     const t=D.parts.find(x=>x.name===b.dataset.go);const card=document.querySelector(`#g-l0 [data-n="${CSS.escape(t.name)}"] button`);zoomInto(t.name,card)});
 }
+const betTag=b=>b==="novel"?'<span class="bet novel">&#9670; Bet: no established pattern</span>':b==="settled"?'<span class="bet">&#9671; Settled: a known pattern</span>':'<span class="bet unclear">? Bet or not: unclear</span>';
+const ownTag=o=>o.rejected?'<span class="own rej">Rejected by you</span>':o.confirmed?'<span class="own">Confirmed by you</span>':"";
+function decItem(x){
+  return `<button class="item s-${x.choice.s}" data-di="${esc(x.id)}"><div class="st" style="-webkit-line-clamp:3">${esc(x.choice.t)}</div>
+  <div class="meta">${tag(x.choice.s)}${betTag(x.bet)}${ownTag(x.owner)}</div></button>`;
+}
+function decCites(x){
+  const out=[];
+  [["Choice",x.choice],["Rejected alternative",null],["Reason",x.reason],["Expected",x.expected],["How it fared",x.fared],["Whether it is a bet",x.basis]].forEach(([w,r])=>{
+    if(r)r.c.forEach(c=>out.push({...c,w}))});
+  x.alts.forEach(a=>a.c.forEach(c=>out.push({...c,w:"Rejected alternative"})));
+  return out;
+}
+function fld(label,r,none){
+  const body=r.t?esc(r.t):`<span class="none">${esc(none)}</span>`;
+  return `<div class="fld"><h3>${esc(label)} ${tag(r.s)}</h3>${body}</div>`;
+}
+function decDesc(x){
+  const where=x.parts.length?x.parts.map(n=>byName[n]?byName[n].short:n).join(", "):"no part named";
+  const alts=x.alts.length?`<div class="fld"><h3>Rejected alternatives, as the record states them</h3><ul class="sigs">${x.alts.map(a=>`<li>${esc(a.t)}</li>`).join("")}</ul></div>`
+    :`<div class="fld"><h3>Rejected alternatives</h3><span class="none">None stated.</span></div>`;
+  const sig=x.signals.length?`<div class="fld"><h3>Computed from the history (no model)</h3><ul class="sigs">${x.signals.map(g=>`<li><b>${esc(g.k)}</b>: ${esc(g.t)}</li>`).join("")}</ul></div>`:"";
+  const fields=`<div class="fld"><h3>Belongs to</h3>${esc(where)}</div>`+alts+
+    fld("Why, as stated",x.reason,"No record states why.")+fld("What it expected, as stated",x.expected,"No record states what was expected.")+
+    fld("How it fared",x.fared,"Nothing found shows how it fared.")+
+    `<div class="fld"><h3>Is it a bet?</h3>${betTag(x.bet)}${x.basis.t?`<div style="margin-top:6px">${esc(x.basis.t)} ${tag(x.basis.s)}</div>`:""}</div>`+sig;
+  return {kind:"Decision in "+where,title:"A decision",rec:{s:x.choice.s,t:x.choice.t,c:decCites(x)},crumb:"Decision",decId:x.id,fields,
+    marks:`<div class="markrow"><span>Your judgement of this bet:</span>${markBar("bet:"+x.id)}</div>`};
+}
 function relDesc({part,rel}){
   const a=byName[part],b=byName[rel.to];
   return {kind:"Relation",title:`${a.short} ${KIND[rel.kind].lbl2} ${b.short}`,rec:rel,crumb:`${a.short} ${KIND[rel.kind].label} ${b.short}`,relation:{a:part,b:rel.to,kind:rel.kind},part:S.part};
 }
 
 /* ---------- L2 ---------- */
+function pEditor(){
+  return `<div class="ownbox" style="margin-top:18px"><label for="ped"><b>${OWNER.p?"Your statement of the problem":"Write the problem in your own words"}</b></label>
+  <textarea class="qa" id="ped" maxlength="8000" rows="6">${esc(OWNER.p)}</textarea>
+  <div class="rowbtn"><button class="btn" id="psave">Save the problem</button><button class="goto" id="pclear">Clear it</button>
+  <span class="note">${CAN_WRITE?"Saved in a file next to the graph. It goes to a model only if you run a build, marked as yours.":"Not saved: this page was not served by plumb serve."}</span></div></div>`;
+}
+function wireP(){
+  const sv=$("#psave"),cl=$("#pclear");if(!sv)return;
+  const done=async v=>{
+    OWNER.p=v.trim();applyOwner();renderL0();
+    const slot=document.querySelector("#g-l0 button.slot");if(slot)l2src=slot;
+    S.item.rec=D.p;renderL2(S.item);saveOwner();
+    const b=$("#psave");b&&b.focus({preventScroll:true});
+  };
+  sv.onclick=()=>done($("#ped").value);
+  cl.onclick=()=>done("");
+}
 function renderL2(d){
   const r=d.rec,s=r.s;
   let sig="",evExtra="";
@@ -660,34 +822,67 @@ function renderL2(d){
     evExtra=p.hot.length?`<h3>Most-changed files in this part</h3>`+p.hot.map(h=>`<div class="e"><div class="p">${esc(h[0])}</div><pre>changed in ${h[1]} commits</pre></div>`).join(""):"";
   }
   const cites=r.c||[];
-  const evHTML=cites.length?cites.map(c=>`<div class="e"><div class="p">${esc(c.p)}:${esc(c.l)}</div><pre>${esc(c.q)}</pre></div>`).join(""):`<div class="noev">No evidence. Nothing was found to cite.</div>`;
+  const evHTML=cites.length?cites.map(c=>`<div class="e"><div class="p">${c.w?esc(c.w)+": ":""}${esc(c.p)}:${esc(c.l)}</div><pre>${esc(c.q)}</pre></div>`).join(""):`<div class="noev">${r.by==="owner"?"Written by the owner. No document is cited.":"No evidence. Nothing was found to cite."}</div>`;
   const body=s==="unknown"&&!r.t
     ?(d.slot?"Not known yet. No document names the problem this system solves. The owner writes it here.":"Not known yet.")
     :r.t;
   $("#l2").innerHTML=`<div class="l2in s-${s==="unknown"?"stated":"stated"}" style="border:2px solid #15181B"><div class="kind">${esc(d.kind)}</div><h2 tabindex="-1">${esc(d.title)}</h2>
    <p class="big ${s==="unknown"?"s-unknown":""}" style="${s==="unknown"?"padding:12px 14px;font-style:italic":""}">${esc(body)}</p>
-   <div class="statusbox s-${s}">${tag(s)}<div style="margin-top:3px">${STATUS[s].says}${d.slot?" This is the slot the owner fills in.":""}</div></div>
+   <div class="statusbox s-${s}">${tag(s)}${r.by==="owner"?' <span class="own">Written by you</span>':""}<div style="margin-top:3px">${r.by==="owner"?"You wrote this. It is shown as stated by the owner. No document is cited for it.":STATUS[s].says+(d.slot?" This is the slot the owner fills in.":"")}</div></div>
+   ${d.marks||""}${d.fields||""}
+   ${d.slot?pEditor():""}
    ${sig?`<dl class="sig">${sig}</dl>`:""}
    <button class="evbtn" id="evb" aria-expanded="false" aria-controls="evp">Show evidence${cites.length?` (${cites.length})`:""}</button>
    <div class="ev" id="evp" hidden>${evHTML}${evExtra}</div>
    <div style="margin-top:20px"><button class="goto" id="l2back" style="font-size:16px">Back (Esc)</button></div></div>`;
   const eb=$("#evb");eb.onclick=()=>{const o=eb.getAttribute("aria-expanded")==="true";eb.setAttribute("aria-expanded",!o);$("#evp").hidden=o;eb.textContent=(o?"Show":"Hide")+" evidence"+(cites.length?` (${cites.length})`:"")};
   $("#l2back").onclick=()=>closeL2();
+  wireP();
 }
 
 /* ---------- tabs ---------- */
 function setTab(t,instant){
   if(S.busy&&!instant)return;
   S.tab=t;
-  ["dom","rel","open"].forEach(k=>$("#tab-"+k).setAttribute("aria-pressed",t===k));
-  show("#v-l0",t==="dom");show("#v-rel",t==="rel");show("#v-open",t==="open");
+  ["dom","rel","dec","open"].forEach(k=>$("#tab-"+k).setAttribute("aria-pressed",t===k));
+  show("#v-l0",t==="dom");show("#v-rel",t==="rel");show("#v-dec",t==="dec");show("#v-open",t==="open");
   if(t==="rel"){S.relSel=null;highlight(null);fillAside(null);document.querySelectorAll("#gR button.node").forEach(b=>b.style.boxShadow="")}
   crumbs();
 }
 $("#tab-dom").onclick=()=>{if(S.view==="l0")setTab("dom")};
 $("#tab-rel").onclick=()=>{if(S.view==="l0")setTab("rel")};
+$("#tab-dec").onclick=()=>{if(S.view==="l0")setTab("dec")};
 $("#tab-open").onclick=()=>{if(S.view==="l0")setTab("open")};
 
+function renderDec(){
+  const v=$("#v-dec");
+  if(!D.decisions_done){
+    v.innerHTML=`<div class="openin"><h2 tabindex="-1">Decisions and bets</h2><div class="pending">Decisions and bets: not yet found. Step 4 has not been run for this graph. Run <code>plumb build &lt;folder&gt; --step 4 --max-usd N</code>, then export again.</div></div>`;
+    return;
+  }
+  const bets=D.decisions.filter(x=>x.bet==="novel").length;
+  let h=`<div class="openin"><h2 tabindex="-1">Decisions and bets</h2><p class="dnote">${D.decisions.length} decisions from the decision records and the history; ${bets} look like bets (no established pattern predicts how they fare). A reason or an expectation is shown only if a document states it. Open one to see what was rejected, how it fared, the computed history signals, and the evidence.</p>`;
+  const groups=D.parts.map(p=>({n:p.short,xs:D.decisions.filter(x=>x.parts[0]===p.name)}));
+  groups.push({n:"No part named",xs:D.decisions.filter(x=>!x.parts.some(n=>byName[n]))});
+  groups.forEach(g=>{if(g.xs.length)h+=`<div class="dgroup">${esc(g.n)}</div>${g.xs.map(x=>`<div style="margin-bottom:8px">${decItem(x)}</div>`).join("")}`});
+  if(!D.decisions.length)h+=`<div class="pending">No decision survived the citation check.</div>`;
+  h+=`<h3>Counterfactual questions for you</h3><p class="dnote">What would happen to the people this serves if a bet were skipped or made the other way? Answer in your own words. Nothing here is answered for you.</p>`;
+  h+=D.counterfactuals.length?D.counterfactuals.map(q=>qBox(q.id,q.t,"Your answer"+(q.part&&byName[q.part]?" (about "+byName[q.part].short+")":""))).join(""):`<div class="pending">No questions were asked.</div>`;
+  const H=D.holes;
+  h+=`<h3>Gaps</h3><p class="dnote">Worked out from what is already known, with no model. Write the problem (Business domain tab), apply it, and export again to recompute.</p>`;
+  if(H){
+    const list=a=>a.length?esc(a.slice(0,6).join("; "))+(a.length>6?` (and ${a.length-6} more)`:""):"none";
+    const f=(k,v)=>`<dt>${esc(k)}</dt><dd>${v}</dd>`;
+    h+=`<dl class="facts">`+f("Parts whose problem is unknown",list(H.parts_no_problem||[]))
+      +f("Stated problems that no part solves",list((H.problems_no_part||[]).map(x=>x.t)))
+      +f("Decisions that name no part",list(H.decisions_no_part||[]))
+      +(H.p_known?f("Words of the problem that no part uses",list(H.p_words_unused||[]))+f("Part names with no word of the problem",list((H.names_no_word||[]).map(n=>n.name))):f("Names and the problem","the problem is unknown, so names cannot be compared with it"))
+      +f("Things that run with no part",`${(H.unplaced_runs||[]).length}: `+list((H.unplaced_runs||[]).map(r=>r.kind+" "+r.name)))
+      +f("Guards with no part",`${(H.unplaced_guards||[]).length}: `+list((H.unplaced_guards||[]).map(r=>r.kind+" "+r.name)))+`</dl>`;
+  }else h+=`<div class="pending">No gaps were computed for this graph.</div>`;
+  v.innerHTML=h+"</div>";
+  v.querySelectorAll("[data-di]").forEach(b=>b.onclick=()=>openL2(decDesc(D.decisions.find(x=>x.id===b.dataset.di)),b));
+}
 function renderOpen(){
   const g=D.generated,c=D.counts||{},u=D.unplaced,r=D.reasons;
   const fact=(k,v)=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`;
@@ -701,7 +896,7 @@ function renderOpen(){
   if(c.inferred_reasons_dropped)f+=fact("Reasons turned to unknown",`${c.inferred_reasons_dropped} (an inferred reason is not kept)`);
   if(D.steps_done===false)f+=fact("Steps","not yet worked out");
   const gaps=D.gaps.length?D.gaps.map((x,i)=>`<button class="item s-${x.s}" data-gi="${i}"><div class="st">${esc(x.t||"(unknown)")}</div><div class="meta">${tag(x.s)}<span>${x.c.length?x.c.length+" place"+(x.c.length>1?"s":"")+" cited":"nothing cited"}</span></div></button>`).join(""):`<p class="pending">Nothing was reported. That is not proof that nothing is wrong.</p>`;
-  const qs=D.questions.length?`<ol>${D.questions.map(q=>`<li>${esc(q)}</li>`).join("")}</ol>`:`<p class="pending">No questions.</p>`;
+  const qs=D.open_questions.length?D.open_questions.map(q=>qBox(q.id,q.t,"Your answer")).join(""):`<p class="pending">No questions.</p>`;
   $("#v-open").innerHTML=`<div class="openin"><h2 tabindex="-1">Open questions and honest gaps</h2><dl class="facts">${f}</dl><h3>What does not add up</h3>${gaps}<h3>Questions for you</h3>${qs}</div>`;
   $("#v-open").querySelectorAll("[data-gi]").forEach(b=>b.onclick=()=>{const x=D.gaps[+b.dataset.gi];
     openL2({kind:"What does not add up",title:"A place where it does not add up",rec:x,crumb:"Does not add up"},b)});
@@ -709,9 +904,11 @@ function renderOpen(){
 
 fetch("/graph.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw new Error("the server answered "+r.status);return r.json()}).then(d=>{
   if(!d||typeof d!=="object"||Array.isArray(d))throw new Error("this is not a graph file");
-  if(d.schema>1)throw new Error("this graph file is from a newer plumb (schema "+d.schema+")");
-  D=d;setup();renderL0();renderRel();renderOpen();fillAside(null);crumbs();setBob(0);window.__ready=true;
-}).catch(e=>{$("#stage").innerHTML='<div class="errbox"><b>Cannot show the graph.</b> '+esc(e.message)+"</div>";window.__error=String(e)});
+  if(d.schema>2)throw new Error("this graph file is from a newer plumb (schema "+d.schema+")");
+  D=d;setup();return loadOwner();
+}).then(()=>{
+  renderL0();renderRel();renderDec();renderOpen();fillAside(null);crumbs();setBob(0);window.__ready=true;document.documentElement.dataset.ready="1";
+}).catch(e=>{$("#stage").innerHTML='<div class="errbox"><b>Cannot show the graph.</b> '+esc(e.message)+"</div>";window.__error=String(e);document.documentElement.dataset.error=String(e)});
 </script>
 </body>
 </html>

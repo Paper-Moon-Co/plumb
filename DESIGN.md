@@ -38,7 +38,7 @@ Nothing runs a model without `plumb build`, which first shows what will be sent 
 2. **Problem and parts** (`plumb build --step 2`, one call). P, Q, X, and the parts with the problem each solves. Every `R` and every `G` must belong to a part or be listed as unplaced. Infrastructure categories (network isolation, sandboxing, admission rules, secrets, observability, scaling) are candidate parts when the evidence shows them. Run it again and it is shown the earlier parts and the guards, and adds what was missed. A part the owner confirmed is never dropped silently; one the owner rejected stays out.
 3. **Computed relations** (no model, `relations_computed.json`). See below.
 4. **How each part works, and how parts relate** (`plumb build --step 3`). See below.
-5. **Decisions, bets and gaps** (step 4, not built yet). From decision records and history; a reason that is not written down is unknown. Counterfactuals: "what happens to Q if this step is skipped?" is asked of the owner and compared.
+5. **Decisions, bets and gaps** (`plumb build --step 4`). See below. A reason that is not written down is unknown. Counterfactuals ("what happens to Q if this is skipped?") are asked of the owner, who answers in the viewer.
 
 `plumb recheck` checks a saved answer again with no model. `plumb report` writes `report.md`.
 
@@ -73,15 +73,40 @@ A part call gets the part's statement, its files, and the computed signals about
 
 ## Corrections
 
-`plumb correct <dir> part <name> confirm|reject|edit [text]` writes `corrections.json`, by stable part name (lower case, spaces collapsed). Later runs read it: confirmed parts are kept and marked, rejected parts stay out, the owner's own wording is shown beside the model's, never merged into it. Statement-level corrections come with step 4.
+`plumb correct <dir> part <name> confirm|reject|edit [text]` writes `corrections.json`, by stable part name (lower case, spaces collapsed). Later runs read it: confirmed parts are kept and marked, rejected parts stay out, the owner's own wording is shown beside the model's, never merged into it. Corrections of decisions and bets are described under step 4.
 
 ## The report
 
-Written for an e-ink tablet: short paragraphs, no table wider than three columns (there are none). Order: who has what problem and the count of stated and unknown reasons; the parts, each with what it does, its problem and why it matters, a count of what runs and its guards with only the first three names, its steps in order, its relations to the other parts, and its computed signals; relations across parts; computed relations overall; what runs or guards with no part; what does not add up; questions; what was left out; what the citation check dropped; and one appendix at the end that holds every long list.
+Written for an e-ink tablet: short paragraphs, no table wider than three columns (there are none). Order: who has what problem and the count of stated and unknown reasons; the parts, each with what it does, its problem and why it matters, a count of what runs and its guards with only the first three names, its steps in order, its relations to the other parts, and its computed signals; relations across parts; computed relations overall; decisions and bets, by part; what runs or guards with no part; gaps; what does not add up; questions; what was left out; what the citation check dropped; and one appendix at the end that holds every long list.
 
-## Step 4 (planned)
+## Step 4: decisions, bets and gaps
 
-Decisions and bets from the decision records and history, each with what was expected and whether anything shows how it fared; the gaps (problems with no part, parts with no problem, names with no word in the problem); `plumb ask` for the counterfactual question; statement-level corrections; and the choice of API in place of the CLI.
+`plumb build <dir> --step 4 --max-usd N`. Complexity is composite (parts and relations, steps 2 and 3) or novel: a counterfactual, a bet with no established pattern to predict how it fares. Step 4 finds the bets.
+
+**Local first (no model).** The decision records (documents whose path says decision or adr) and the history are read before any call. From git: reverts (by `Revert "..."` subject or `This reverts commit`) of work that began, changed or cited a record; later commits that cite a record (its path, file name, `ADR n` or its title) and later commits that cite it and speak of undoing or superseding; files the record names that changed after it (commits over 50 files are skipped); edits to the record itself. From the records' own text: supersession by number, by file name or by title, in both directions. Messages are masked, and a commit that touches nothing exported or that names a client is not used. These are hints, never proof, and are stored beside each decision.
+
+**Calls.** One call for each cluster of decision records (a folder, in groups of eight), up to three at a time, then one on the whole, all under the shared budget of step 3 (the same `Budget`: each call gets a share of what is left, none starts that the cap cannot pay for, a call with no reported cost is charged its whole share). The cluster calls get the records, the parts (exact names) and the computed signals, and may read the masked snapshot with `Read`, `Grep` and `Glob`. The call on the whole sees what was found, the documents and the newest history subjects, and adds decisions the records leave out, the problems the documents state (each with the parts that solve it), and counterfactual questions. With no decision records only the call on the whole is made.
+
+**What a decision holds.** The choice; the alternatives its record rejects (kept only if *stated*); the reason and what it expected (*stated* or *unknown*: an inferred one is dropped to unknown and counted, as for P); how it fared (*stated*, *inferred* or *unknown*); the parts it belongs to; and whether it looks like a bet: *novel* (no established pattern, with a cited basis) or *settled*. A "novel" with no valid citation is shown as *unclear* and counted. Prompts repeat the rules: no invented motives, and no token or compute cost as a reason unless a document states a consequence for a person. The same citation checker applies, and a decision whose choice has no valid citation is thrown away. Result: `decisions.json` (raw answers in `decisions_answers.json`). A bet's id is `B-` and the start of a hash of its choice text.
+
+**Gaps (computed, no model; recomputed by `report` and `export`).** Parts whose problem is unknown; problems the documents state that no part solves (from the call on the whole); decisions that name no part; words of the problem that no part uses; part names with no word of the problem or of their own problem; things that run and guards that belong to no part. The owner's problem is used when written.
+
+**Corrections.** `plumb correct <dir> bet <id> confirm|reject|edit [text]` writes `bets` in `corrections.json`. A rejected bet stays out of later runs; a confirmed one is carried (marked) if a later run does not repeat it; the owner's wording is shown beside the model's.
+
+**The report** has "Decisions and bets" (by part, short, status words but no evidence lines: the evidence stays in the data) and "Gaps".
+
+## The owner writes into the page
+
+The viewer lets the owner type P in the open slot, answer the counterfactual and open questions, and confirm or reject a part or a bet. The server stays read-mostly, with one write route: `PUT /owner.json`.
+
+- Body: one JSON object, at most 64 KB, shape checked (`v`, `p`, `answers`, `marks`, `edits`; unknown fields are refused), control characters removed, text lengths and entry counts limited.
+- Saved only as `<graph-file>.owner.json` next to the graph file, mode 0600, written to a sibling file and renamed. The path is fixed at start; no request chooses it, so traversal is not possible.
+- Checks before the body is read: Host is localhost or 127.0.0.1 with the port; `Origin` is exactly `http://127.0.0.1:<port>` or `http://localhost:<port>`; the header `X-Plumb-Token` equals the random per-run token served inside the page; JSON content type; a single `Content-Length` of at most 64 KB; no chunked bodies.
+- Everything else is as before: GET and HEAD elsewhere, 405 otherwise, 404 for unknown paths, loopback only, no CORS.
+
+`plumb apply-owner <dir> [--owner FILE]` copies P into `corrections.json` as `problem_owner` (first class: status *stated*, shown as "stated by the owner" in the report and graph), and marks, edits and answers beside the other corrections. The file is the owner's whole state: a mark set to empty clears it, and the answers replace the earlier ones. The owner's P goes to a model only when the owner runs a build, and then in the step 2, 3 and 4 prompts as text written by the owner, marked authoritative; a prompt that would name a client is refused as before.
+
+Not built: a separate `plumb ask` command (the counterfactual questions are answered in the viewer instead) and a provider other than the Claude Code CLI.
 
 ## How we know it works
 

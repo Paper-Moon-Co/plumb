@@ -10,7 +10,8 @@ use serde_json::{json, Value};
 
 use crate::cite::Citation;
 use crate::config::Config;
-use crate::corrections::Corrections;
+use crate::corrections::{self, Corrections};
+use crate::decisions::{self, DecisionsBuilt};
 use crate::gather::{read_json, write_json, Gathered, Manifest};
 use crate::mask::Masker;
 use crate::propose::{Built, Statement};
@@ -19,7 +20,7 @@ use crate::steps::{self, StepsBuilt, KINDS};
 use crate::Result;
 
 /// Bumped when the shape of the graph file changes.
-pub const SCHEMA: u32 = 1;
+pub const SCHEMA: u32 = 2;
 pub const FILE: &str = "graph.json";
 const MAX_EXAMPLES: usize = 6;
 const MAX_NAMES: usize = 12;
@@ -34,6 +35,8 @@ pub struct Summary {
     pub relations: usize,
     pub citations: usize,
     pub steps_done: bool,
+    pub decisions: usize,
+    pub decisions_done: bool,
 }
 
 fn status(s: &str) -> &'static str {
@@ -174,6 +177,7 @@ pub fn build(dir: &Path, config: &Config) -> Result<Value> {
     let gathered: Option<Gathered> = optional(&dir.join("gather.json"))?;
     let computed: Option<Computed> = optional(&dir.join(crate::relate::FILE))?;
     let steps_built: Option<StepsBuilt> = optional(&dir.join(steps::FILE))?;
+    let decisions_built: Option<DecisionsBuilt> = optional(&dir.join(decisions::FILE))?;
     let corrections = Corrections::load(dir)?;
 
     let mut terms = manifest.client_terms.clone();
@@ -280,6 +284,7 @@ pub fn build(dir: &Path, config: &Config) -> Result<Value> {
         hot.retain(|h| h[0].as_str().is_some_and(relative_ok));
         parts.push(json!({
             "name": p.name,
+            "key": corrections::key(&p.name),
             "short": p.name,
             "kind": p.kind,
             "group": if p.kind == "infrastructure" { "infra" } else { "business" },
@@ -367,6 +372,89 @@ pub fn build(dir: &Path, config: &Config) -> Result<Value> {
     };
 
     let step_spent = steps_built.as_ref().map(|s| s.spent_usd);
+    let step4_spent = decisions_built.as_ref().map(|s| s.spent_usd);
+    let decisions_json: Vec<Value> = decisions_built
+        .iter()
+        .flat_map(|d| {
+            d.decisions.iter().map(|x| {
+                let corr = corrections.bet(&x.id);
+                let signals: Vec<Value> = x
+                    .records
+                    .iter()
+                    .filter_map(|path| d.records.iter().find(|r| &r.path == path))
+                    .flat_map(|r| {
+                        r.signals
+                            .iter()
+                            .map(|s| json!({"k": s.kind, "t": s.text, "p": r.path}))
+                    })
+                    .collect();
+                json!({
+                    "id": x.id,
+                    "choice": record(&x.choice),
+                    "alts": x.alternatives.iter().map(record).collect::<Vec<_>>(),
+                    "reason": record(&x.reason),
+                    "expected": record(&x.expected),
+                    "fared": record(&x.fared),
+                    "parts": x.parts.iter().filter(|n| names.contains(n.as_str())).collect::<Vec<_>>(),
+                    "bet": x.bet,
+                    "basis": record(&x.bet_basis),
+                    "records": x.records,
+                    "signals": signals,
+                    "carried": x.carried,
+                    "owner": {
+                        "confirmed": corr.is_some_and(|c| c.confirmed),
+                        "rejected": corr.is_some_and(|c| c.rejected),
+                        "edited": corr.and_then(|c| c.edited.clone()),
+                    },
+                })
+            })
+        })
+        .collect();
+    let counterfactuals_json: Vec<Value> = decisions_built
+        .iter()
+        .flat_map(|d| &d.counterfactuals)
+        .map(|q| {
+            json!({"id": q.id, "t": q.text, "part": q.part,
+            "a": corrections.answers.get(&q.id)})
+        })
+        .collect();
+    let h = decisions::holes(
+        &built,
+        gathered.as_ref().unwrap_or(&Gathered::empty()),
+        &corrections,
+        decisions_built.as_ref(),
+    );
+    let holes_json = json!({
+        "p_known": h.p_known,
+        "parts_no_problem": h.parts_no_problem,
+        "problems_no_part": h.problems_no_part.iter().map(record).collect::<Vec<_>>(),
+        "p_words_unused": h.p_words_unused,
+        "names_no_word": h.names_no_word.iter().map(|n| json!({"kind": n.kind, "name": n.name})).collect::<Vec<_>>(),
+        "unplaced_runs": h.unplaced_runs.iter().map(|r| json!({"kind": r.kind, "name": r.name})).collect::<Vec<_>>(),
+        "unplaced_guards": h.unplaced_guards.iter().map(|r| json!({"kind": r.kind, "name": r.name})).collect::<Vec<_>>(),
+        "decisions_no_part": h.decisions_no_part,
+        "gathered": gathered.is_some(),
+    });
+    let owner_p = corrections
+        .problem_owner
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty());
+    let (p_json, p_model) = match owner_p {
+        Some(t) => (
+            json!({"s": "stated", "t": t, "c": [], "by": "owner"}),
+            Some(record(&built.p)),
+        ),
+        None => (record(&built.p), None),
+    };
+    let open_questions: Vec<Value> = built
+        .questions
+        .iter()
+        .map(|q| {
+            json!({"id": crate::owner::question_id(q), "t": q,
+            "a": corrections.answers.get(&crate::owner::question_id(q))})
+        })
+        .collect();
     let commit = built.commit.clone();
     let graph = json!({
         "schema": SCHEMA,
@@ -376,11 +464,14 @@ pub fn build(dir: &Path, config: &Config) -> Result<Value> {
             "commit_short": commit.chars().take(7).collect::<String>(),
             "model": built.model,
             "steps_model": steps_built.as_ref().map(|s| s.model.clone()),
-            "spend_usd": ((built.cost_usd.unwrap_or(0.0) + step_spent.unwrap_or(0.0)) * 100.0).round() / 100.0,
+            "spend_usd": ((built.cost_usd.unwrap_or(0.0) + step_spent.unwrap_or(0.0) + step4_spent.unwrap_or(0.0)) * 100.0).round() / 100.0,
             "spend_known": built.cost_usd.is_some(),
             "step2_usd": built.cost_usd,
             "step3_usd": step_spent,
             "step3_calls": steps_built.as_ref().map(|s| s.calls),
+            "step4_usd": step4_spent,
+            "step4_calls": decisions_built.as_ref().map(|s| s.calls),
+            "decisions_built": modified(&dir.join(decisions::FILE)).filter(|_| decisions_built.is_some()),
             "built": modified(&dir.join("build.json")),
             "steps_built": modified(&dir.join(steps::FILE)).filter(|_| steps_built.is_some()),
             "exported": day(SystemTime::now()),
@@ -390,7 +481,14 @@ pub fn build(dir: &Path, config: &Config) -> Result<Value> {
         },
         "steps_done": steps_built.is_some(),
         "x": record(&built.x),
-        "p": record(&built.p),
+        "p": p_json,
+        "p_model": p_model,
+        "decisions_done": decisions_built.is_some(),
+        "decisions": decisions_json,
+        "counterfactuals": counterfactuals_json,
+        "holes": holes_json,
+        "open_questions": open_questions,
+        "answers": corrections.answers,
         "q": record(&built.q),
         "parts": parts,
         "cross": cross,
@@ -411,6 +509,8 @@ pub fn build(dir: &Path, config: &Config) -> Result<Value> {
             "inferred_reasons_dropped": built.inferred_reasons_dropped,
             "steps_dropped": steps_built.as_ref().map_or(0, |s| s.dropped.len()),
             "steps_bad_citations": steps_built.as_ref().map_or(0, |s| s.bad_citations.len()),
+            "decisions_dropped": decisions_built.as_ref().map_or(0, |s| s.dropped.len()),
+            "decisions_bad_citations": decisions_built.as_ref().map_or(0, |s| s.bad_citations.len()),
             "relations_skipped": skipped_relations,
         },
     });
@@ -470,5 +570,7 @@ pub fn export(dir: &Path, out: Option<&Path>, config: &Config) -> Result<Summary
         relations,
         citations: cites,
         steps_done: graph["steps_done"].as_bool().unwrap_or(false),
+        decisions: graph["decisions"].as_array().map_or(0, Vec::len),
+        decisions_done: graph["decisions_done"].as_bool().unwrap_or(false),
     })
 }

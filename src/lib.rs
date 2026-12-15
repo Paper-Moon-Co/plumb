@@ -1,6 +1,7 @@
 pub mod cite;
 pub mod config;
 pub mod corrections;
+pub mod decisions;
 pub mod export;
 pub mod gather;
 pub mod git;
@@ -8,6 +9,7 @@ pub mod guards;
 pub mod mask;
 pub mod model;
 pub mod outline;
+pub mod owner;
 pub mod propose;
 pub mod relate;
 pub mod report;

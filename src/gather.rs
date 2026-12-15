@@ -81,6 +81,21 @@ pub struct Gathered {
     pub outline: BTreeMap<String, Vec<String>>,
 }
 
+impl Gathered {
+    /// Nothing gathered: for a result folder that has no `gather.json`.
+    pub fn empty() -> Gathered {
+        Gathered {
+            name: String::new(),
+            commit: String::new(),
+            documents: vec![],
+            history: History::default(),
+            runnables: vec![],
+            guards: vec![],
+            outline: BTreeMap::new(),
+        }
+    }
+}
+
 pub struct Options {
     pub repo: PathBuf,
     pub out: Option<PathBuf>,

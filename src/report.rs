@@ -5,7 +5,9 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 use crate::corrections::{self, Corrections};
+use crate::decisions::{self, Decision, DecisionsBuilt};
 use crate::gather::{read_json, Gathered, Manifest};
+use crate::owner;
 use crate::propose::{snapshot_id, Built, Statement};
 use crate::relate::Computed;
 use crate::steps::{self, StepsBuilt};
@@ -34,6 +36,50 @@ fn statement(s: &Statement) -> String {
         _ if s.text.is_empty() => "*(unknown)* Nothing in the evidence says.".into(),
         _ => format!("*(unknown)* {}", s.text),
     }
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A statement with its status and no evidence lines: the overview stays short.
+fn plain(s: &Statement) -> String {
+    match s.status.as_str() {
+        "stated" | "inferred" => format!("{} *({})*", s.text, s.status),
+        _ if s.text.is_empty() => "*(unknown)*".into(),
+        _ => format!("*(unknown)* {}", s.text),
+    }
+}
+
+fn decision_line(d: &Decision, c: &Corrections) -> String {
+    let mut line = format!("- **{}** *({})*", d.choice.text, d.choice.status);
+    if let Some(b) = c.bet(&d.id) {
+        if b.rejected {
+            line.push_str(" *(rejected by you)*");
+        } else if b.confirmed {
+            line.push_str(" *(confirmed by you)*");
+        }
+    }
+    if d.carried {
+        line.push_str(" *(kept from an earlier run)*");
+    }
+    let _ = write!(line, ". `{}`.", d.id);
+    if !d.alternatives.is_empty() {
+        let alts: Vec<&str> = d.alternatives.iter().map(|a| a.text.as_str()).collect();
+        let _ = write!(line, " Rejected: {}.", alts.join("; "));
+    }
+    let _ = write!(line, " Reason: {}.", plain(&d.reason));
+    let _ = write!(line, " Expected: {}.", plain(&d.expected));
+    let _ = write!(line, " How it fared: {}.", plain(&d.fared));
+    let _ = match d.bet.as_str() {
+        "novel" => write!(
+            line,
+            " **A bet**: no established pattern predicts how it fares."
+        ),
+        "settled" => write!(line, " Settled: an established pattern applies."),
+        _ => write!(line, " Whether it is a bet is unclear."),
+    };
+    line
 }
 
 fn first_three(items: &[String]) -> String {
@@ -68,18 +114,22 @@ struct View<'a> {
     g: &'a Gathered,
     built: Option<&'a Built>,
     steps: Option<&'a StepsBuilt>,
+    decisions: Option<&'a DecisionsBuilt>,
     computed: Option<&'a Computed>,
     corrections: &'a Corrections,
     stale: bool,
 }
 
-fn reasons_summary(b: &Built) -> String {
+fn reasons_summary(b: &Built, owner_p: bool) -> String {
     let mut reasons = vec![&b.p];
     for p in &b.parts {
         reasons.push(&p.problem);
         reasons.push(&p.why);
     }
-    let stated = reasons.iter().filter(|r| r.status == "stated").count();
+    let mut stated = reasons.iter().filter(|r| r.status == "stated").count();
+    if owner_p && b.p.status != "stated" {
+        stated += 1;
+    }
     let unknown = reasons.len() - stated;
     format!(
         "Reasons (the problem, and why each part matters): {stated} stated, {unknown} unknown. {} inferred reasons were dropped to unknown, because only a stated reason is kept.",
@@ -161,10 +211,34 @@ fn render(v: &View) -> String {
     let _ = writeln!(o, "## Who has what problem\n");
     match v.built {
         Some(b) => {
-            let _ = writeln!(o, "**Problem.** {}\n", statement(&b.p));
+            match v
+                .corrections
+                .problem_owner
+                .as_deref()
+                .filter(|p| !p.trim().is_empty())
+            {
+                Some(p) => {
+                    let _ = writeln!(o, "**Problem.** {} *(stated by the owner)*\n", one_line(p));
+                    if b.p.status != "unknown" {
+                        let _ = writeln!(
+                            o,
+                            "**The model's reading of the problem.** {}\n",
+                            statement(&b.p)
+                        );
+                    }
+                }
+                None => {
+                    let _ = writeln!(o, "**Problem.** {}\n", statement(&b.p));
+                }
+            }
             let _ = writeln!(o, "**Who has it.** {}\n", statement(&b.q));
             let _ = writeln!(o, "**What solves it.** {}\n", statement(&b.x));
-            let _ = writeln!(o, "{}\n", reasons_summary(b));
+            let owner_p = v
+                .corrections
+                .problem_owner
+                .as_deref()
+                .is_some_and(|p| !p.trim().is_empty());
+            let _ = writeln!(o, "{}\n", reasons_summary(b, owner_p));
         }
         None if v.stale => {
             let _ = writeln!(o, "*(unknown)* The last build was made from a different snapshot. Run `plumb build` again.\n");
@@ -305,6 +379,69 @@ fn render(v: &View) -> String {
         let _ = writeln!(o, "\nHow it was worked out: {}\n", c.method);
     }
 
+    if let (Some(b), Some(d)) = (v.built, v.decisions) {
+        let _ = writeln!(o, "## Decisions and bets\n");
+        let bets = d.decisions.iter().filter(|x| x.bet == "novel").count();
+        let _ = writeln!(
+            o,
+            "{} decisions from {} decision records and the history, {bets} of them look like bets. Evidence is kept in the data (`plumb export`), not shown here. Reasons and expectations are kept only if a document states them.\n",
+            d.decisions.len(),
+            d.records.len()
+        );
+        if d.decisions.is_empty() {
+            let _ = writeln!(o, "*(unknown)* No decision survived the citation check.\n");
+        }
+        for part in b.parts.iter().filter(|p| !v.corrections.rejected(&p.name)) {
+            let here: Vec<&Decision> = d
+                .decisions
+                .iter()
+                .filter(|x| x.parts.first() == Some(&part.name))
+                .collect();
+            if here.is_empty() {
+                continue;
+            }
+            let _ = writeln!(o, "### {}\n", part.name);
+            for x in here {
+                let _ = writeln!(o, "{}", decision_line(x, v.corrections));
+            }
+            let _ = writeln!(o);
+        }
+        let loose: Vec<&Decision> = d
+            .decisions
+            .iter()
+            .filter(|x| !x.parts.iter().any(|n| b.parts.iter().any(|p| &p.name == n)))
+            .collect();
+        if !loose.is_empty() {
+            let _ = writeln!(o, "### No part named\n");
+            for x in loose {
+                let _ = writeln!(o, "{}", decision_line(x, v.corrections));
+            }
+            let _ = writeln!(o);
+        }
+        let _ = writeln!(o, "### Counterfactual questions for you\n");
+        if d.counterfactuals.is_empty() {
+            let _ = writeln!(o, "*(unknown)* None were asked.\n");
+        }
+        for (i, q) in d.counterfactuals.iter().enumerate() {
+            let _ = writeln!(o, "{}. {} `{}`", i + 1, q.text, q.id);
+            match v.corrections.answers.get(&q.id) {
+                Some(a) => {
+                    let _ = writeln!(o, "   Your answer: {}", one_line(a));
+                }
+                None => {
+                    let _ = writeln!(o, "   Your answer: none yet.");
+                }
+            }
+        }
+        let _ = writeln!(o);
+    } else if v.built.is_some() {
+        let _ = writeln!(o, "## Decisions and bets\n");
+        let _ = writeln!(
+            o,
+            "*(unknown)* Step 4 has not been run. Run `plumb build --step 4`.\n"
+        );
+    }
+
     let claimed: HashSet<&str> = v
         .built
         .iter()
@@ -339,6 +476,64 @@ fn render(v: &View) -> String {
     }
 
     if let Some(b) = v.built {
+        let h = decisions::holes(b, g, v.corrections, v.decisions);
+        let _ = writeln!(o, "\n## Gaps\n");
+        let _ = writeln!(o, "*(computed)* What does not line up, found from what is already known with no model. The owner's own problem is used if written.\n");
+        let list = |items: &[String]| -> String {
+            if items.is_empty() {
+                "none".into()
+            } else {
+                first_three(items)
+            }
+        };
+        let _ = writeln!(
+            o,
+            "- Parts whose problem is unknown: {}.",
+            list(&h.parts_no_problem)
+        );
+        if v.decisions.is_some() {
+            let texts: Vec<String> = h.problems_no_part.iter().map(|s| s.text.clone()).collect();
+            let _ = writeln!(
+                o,
+                "- Stated problems that no part solves: {}.",
+                list(&texts)
+            );
+            let _ = writeln!(
+                o,
+                "- Decisions that name no part: {}.",
+                list(&h.decisions_no_part)
+            );
+        }
+        if h.p_known {
+            let _ = writeln!(
+                o,
+                "- Words of the problem that no part uses: {}.",
+                list(&h.p_words_unused)
+            );
+            let names: Vec<String> = h.names_no_word.iter().map(|n| n.name.clone()).collect();
+            let _ = writeln!(
+                o,
+                "- Part names with no word of the problem: {}.",
+                list(&names)
+            );
+        } else {
+            let _ = writeln!(o, "- The problem is unknown, so names cannot be compared with it. Write it in the viewer and run `plumb apply-owner`.");
+        }
+        let runs: Vec<String> = h
+            .unplaced_runs
+            .iter()
+            .map(|r| format!("{} {}", r.kind, r.name))
+            .collect();
+        let guards: Vec<String> = h
+            .unplaced_guards
+            .iter()
+            .map(|r| format!("{} {}", r.kind, r.name))
+            .collect();
+        let _ = writeln!(o, "- Things that run with no part: {}.", list(&runs));
+        let _ = writeln!(o, "- Guards with no part: {}.", list(&guards));
+    }
+
+    if let Some(b) = v.built {
         let _ = writeln!(o, "\n## What does not add up\n");
         if b.gaps.is_empty() {
             let _ = writeln!(
@@ -352,6 +547,9 @@ fn render(v: &View) -> String {
         let _ = writeln!(o, "\n## Questions for you\n");
         for (i, q) in b.questions.iter().enumerate() {
             let _ = writeln!(o, "{}. {q}", i + 1);
+            if let Some(a) = v.corrections.answers.get(&owner::question_id(q)) {
+                let _ = writeln!(o, "   Your answer: {}", one_line(a));
+            }
         }
     }
 
@@ -400,6 +598,19 @@ fn render(v: &View) -> String {
         );
         if let Some(why) = &sb.stopped {
             let _ = writeln!(o, "\nStep 3 {why}.");
+        }
+    }
+    if let Some(d) = v.decisions {
+        let _ = writeln!(
+            o,
+            "Step 4: {} calls, ${:.2} of a ${:.2} cap. {} statements dropped, {} citations failed, {} inferred reasons dropped.",
+            d.calls, d.spent_usd, d.cap_usd, d.dropped.len(), d.bad_citations.len(), d.inferred_reasons_dropped
+        );
+        if let Some(why) = &d.stopped {
+            let _ = writeln!(o, "\nStep 4 {why}.");
+        }
+        for n in &d.notes {
+            let _ = writeln!(o, "\n{n}");
         }
     }
 
@@ -454,6 +665,7 @@ pub fn write(dir: &Path) -> Result<PathBuf> {
     let current = built.as_ref().filter(|b| b.snapshot == id);
     let stale = built.is_some() && current.is_none();
     let steps = steps::load(dir).filter(|s| s.snapshot == id && current.is_some());
+    let decisions = decisions::load(dir).filter(|d| d.snapshot == id && current.is_some());
     let computed = Computed::load(dir)
         .ok()
         .filter(|c| c.commit == manifest.commit && current.is_some());
@@ -464,6 +676,7 @@ pub fn write(dir: &Path) -> Result<PathBuf> {
         g: &gathered,
         built: current,
         steps: steps.as_ref(),
+        decisions: decisions.as_ref(),
         computed: computed.as_ref(),
         corrections: &corrections,
         stale,

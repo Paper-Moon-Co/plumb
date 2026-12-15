@@ -334,10 +334,25 @@ fn command_line_runs_step_three_with_effort_and_records_corrections() {
         args.contains("--max-budget-usd\n2\n"),
         "the only call is given the whole cap: {args}"
     );
+    // Step 4 with no decision records: one call, on the whole.
+    put(
+        &home,
+        "envelope.json",
+        &envelope(&json!({"decisions": [], "questions": [], "problems": []})),
+    );
+    let (ok, text) = plumb(
+        &home,
+        &["build", &folder, "--max-usd", "2", "--step", "4", "--yes"],
+        "",
+    );
+    assert!(
+        ok && text.contains("1 calls") && text.contains("decisions: 0 found"),
+        "{text}"
+    );
     assert!(
         !plumb(
             &home,
-            &["build", &folder, "--max-usd", "2", "--step", "4", "--yes"],
+            &["build", &folder, "--max-usd", "2", "--step", "5", "--yes"],
             ""
         )
         .0
@@ -347,7 +362,11 @@ fn command_line_runs_step_three_with_effort_and_records_corrections() {
     assert!(ok, "{text}");
     let md = fs::read_to_string(format!("{folder}/report.md")).unwrap();
     assert!(
-        md.contains("Ordering") && md.contains("confirmed") && md.contains("Step 3: 1 calls"),
+        md.contains("Ordering")
+            && md.contains("confirmed")
+            && md.contains("Step 3: 1 calls")
+            && md.contains("## Decisions and bets")
+            && md.contains("## Gaps"),
         "{md}"
     );
 }

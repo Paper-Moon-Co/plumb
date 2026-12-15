@@ -15,6 +15,7 @@ pub struct Entry {
 }
 
 pub struct Commit {
+    pub id: String,
     pub date: String,
     pub message: String,
     pub paths: Vec<String>,
@@ -181,7 +182,7 @@ pub fn log(repo: &Path, commit: &str) -> Result<Vec<Commit>> {
             "--diff-merges=first-parent",
             "--name-only",
             "--date=short",
-            "--format=%x1e%ad%x1f%B%x1f",
+            "--format=%x1e%h%x1f%ad%x1f%B%x1f",
             commit,
             "--",
         ],
@@ -189,9 +190,11 @@ pub fn log(repo: &Path, commit: &str) -> Result<Vec<Commit>> {
     Ok(String::from_utf8_lossy(&out)
         .split('\x1e')
         .filter_map(|record| {
-            let (date, rest) = record.split_once('\x1f')?;
+            let (id, rest) = record.split_once('\x1f')?;
+            let (date, rest) = rest.split_once('\x1f')?;
             let (message, paths) = rest.rsplit_once('\x1f')?;
             Some(Commit {
+                id: id.trim().into(),
                 date: date.into(),
                 message: message.trim().into(),
                 paths: paths

@@ -1876,5 +1876,278 @@
    ]
   }
  ],
- "note": "Sample data: a made-up bakery. Nothing here comes from a real project."
+ "note": "Sample data: a made-up bakery. Nothing here comes from a real project.",
+ "schema": 2,
+ "steps_done": true,
+ "decisions_done": true,
+ "decisions": [
+  {
+   "id": "B-1a2b3c4d",
+   "choice": {
+    "s": "stated",
+    "t": "Orders from the web form and from the phone all go into one queue instead of separate lists.",
+    "c": [
+     {
+      "p": "docs/decisions/0001-one-queue.md",
+      "l": "5-6",
+      "q": "We will put every order in one queue."
+     }
+    ]
+   },
+   "alts": [
+    {
+     "s": "stated",
+     "t": "Keep a paper list for phone orders.",
+     "c": [
+      {
+       "p": "docs/decisions/0001-one-queue.md",
+       "l": "8-8",
+       "q": "We considered keeping a paper list for phone orders and rejected it."
+      }
+     ]
+    }
+   ],
+   "reason": {
+    "s": "stated",
+    "t": "Before the queue about one order a week was lost.",
+    "c": [
+     {
+      "p": "docs/why-a-queue.md",
+      "l": "3-4",
+      "q": "Before the queue we lost about one order a week."
+     }
+    ]
+   },
+   "expected": {
+    "s": "stated",
+    "t": "No order is baked twice or missed.",
+    "c": [
+     {
+      "p": "docs/decisions/0001-one-queue.md",
+      "l": "10-10",
+      "q": "Every order is baked once."
+     }
+    ]
+   },
+   "fared": {
+    "s": "inferred",
+    "t": "The record has not been changed since, and the queue file kept changing, which suggests it held up.",
+    "c": [
+     {
+      "p": "docs/decisions/0001-one-queue.md",
+      "l": "1-2",
+      "q": "Status: accepted"
+     }
+    ]
+   },
+   "parts": [
+    "Orders intake"
+   ],
+   "bet": "settled",
+   "basis": {
+    "s": "stated",
+    "t": "A single work queue is a well known pattern.",
+    "c": [
+     {
+      "p": "docs/decisions/0001-one-queue.md",
+      "l": "12-12",
+      "q": "A shared queue is how most shops do this."
+     }
+    ]
+   },
+   "records": [
+    "docs/decisions/0001-one-queue.md"
+   ],
+   "signals": [
+    {
+     "k": "cited",
+     "t": "3 later commits cite it, e.g. 2026-02-11 a1b2c3d Move phone orders into the queue (ADR 1)",
+     "p": "docs/decisions/0001-one-queue.md"
+    },
+    {
+     "k": "churn",
+     "t": "6 later commits changed the 2 files it names, most: src/orders/queue.py (6)",
+     "p": "docs/decisions/0001-one-queue.md"
+    }
+   ],
+   "carried": false,
+   "owner": {
+    "confirmed": false,
+    "rejected": false,
+    "edited": null
+   }
+  },
+  {
+   "id": "B-5e6f7a8b",
+   "choice": {
+    "s": "stated",
+    "t": "The daily baking plan is set at 4 pm the day before, and orders after that wait for the next day.",
+    "c": [
+     {
+      "p": "docs/decisions/0002-cutoff.md",
+      "l": "4-5",
+      "q": "Orders close at 4 pm for the next morning."
+     }
+    ]
+   },
+   "alts": [],
+   "reason": {
+    "s": "unknown",
+    "t": "",
+    "c": []
+   },
+   "expected": {
+    "s": "unknown",
+    "t": "",
+    "c": []
+   },
+   "fared": {
+    "s": "inferred",
+    "t": "A later record moves the cutoff to 3 pm.",
+    "c": [
+     {
+      "p": "docs/decisions/0003-earlier-cutoff.md",
+      "l": "4-4",
+      "q": "Move the cutoff to 3 pm."
+     }
+    ]
+   },
+   "parts": [
+    "Baking schedule"
+   ],
+   "bet": "novel",
+   "basis": {
+    "s": "inferred",
+    "t": "The bakery has no earlier cutoff to compare with.",
+    "c": [
+     {
+      "p": "docs/decisions/0002-cutoff.md",
+      "l": "7-7",
+      "q": "We have never had a cutoff before."
+     }
+    ]
+   },
+   "records": [
+    "docs/decisions/0002-cutoff.md"
+   ],
+   "signals": [
+    {
+     "k": "superseded-by",
+     "t": "superseded by docs/decisions/0003-earlier-cutoff.md (earlier cutoff)",
+     "p": "docs/decisions/0002-cutoff.md"
+    },
+    {
+     "k": "reverted",
+     "t": "1 later reverts of work that began, changed or cited it: 2026-03-02 d4e5f6a Revert \"Close orders at 4 pm\"",
+     "p": "docs/decisions/0002-cutoff.md"
+    }
+   ],
+   "carried": false,
+   "owner": {
+    "confirmed": false,
+    "rejected": false,
+    "edited": null
+   }
+  },
+  {
+   "id": "B-90abcdef",
+   "choice": {
+    "s": "inferred",
+    "t": "Delivery routes are planned by hand each morning by the drivers, with no software.",
+    "c": [
+     {
+      "p": "README.md",
+      "l": "1-3",
+      "q": "Crumb & Co. takes orders online, bakes to a schedule and delivers in town."
+     }
+    ]
+   },
+   "alts": [],
+   "reason": {
+    "s": "unknown",
+    "t": "",
+    "c": []
+   },
+   "expected": {
+    "s": "unknown",
+    "t": "",
+    "c": []
+   },
+   "fared": {
+    "s": "unknown",
+    "t": "",
+    "c": []
+   },
+   "parts": [],
+   "bet": "unclear",
+   "basis": {
+    "s": "unknown",
+    "t": "",
+    "c": []
+   },
+   "records": [],
+   "signals": [],
+   "carried": false,
+   "owner": {
+    "confirmed": false,
+    "rejected": false,
+    "edited": null
+   }
+  }
+ ],
+ "counterfactuals": [
+  {
+   "id": "c:11111111",
+   "t": "What happens to the regulars who order every week if the 4 pm cutoff is skipped and orders are taken until the oven opens?",
+   "part": "Baking schedule",
+   "a": null
+  },
+  {
+   "id": "c:22222222",
+   "t": "What happens to the drivers if the delivery routes are no longer planned by hand?",
+   "part": "Delivery routes",
+   "a": null
+  }
+ ],
+ "holes": {
+  "p_known": false,
+  "parts_no_problem": [
+   "Network rules",
+   "Secrets"
+  ],
+  "problems_no_part": [
+   {
+    "s": "stated",
+    "t": "Regulars ask for standing orders and nobody handles them.",
+    "c": [
+     {
+      "p": "README.md",
+      "l": "9-9",
+      "q": "Regulars ask for standing orders."
+     }
+    ]
+   }
+  ],
+  "p_words_unused": [],
+  "names_no_word": [],
+  "unplaced_runs": [
+   {
+    "kind": "command",
+    "name": "wash"
+   }
+  ],
+  "unplaced_guards": [],
+  "decisions_no_part": [
+   "B-90abcdef"
+  ],
+  "gathered": true
+ },
+ "open_questions": [
+  {
+   "id": "q:aaaaaaaa",
+   "t": "Who owns the ovens?"
+  }
+ ],
+ "answers": {},
+ "generated": {}
 }
