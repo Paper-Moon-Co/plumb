@@ -2,7 +2,7 @@
 name = "plumb"
 version = "0.1.0"
 edition = "2021"
-license = "Apache-2.0"
+license = "PolyForm-Noncommercial-1.0.0"
 description = "Explain what a repository solves, for whom, and with which parts, with checked citations"
 publish = false
 

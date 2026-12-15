@@ -106,4 +106,4 @@ It is a design mock, not yet a viewer for real results.
 
 ## Licence
 
-Apache-2.0. See [LICENSE](LICENSE).
+plumb is under the PolyForm Noncommercial License 1.0.0 (see [LICENSE](LICENSE)). Personal use, research, education and other noncommercial use are free. Commercial use needs separate permission from the copyright holder. This makes plumb source-available rather than open source.
