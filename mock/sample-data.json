@@ -1,0 +1,1880 @@
+{
+ "x": {
+  "s": "inferred",
+  "t": "Crumb & Co. is a small online bakery. Customers order bread and cakes on the web or by phone, the bakery bakes to a daily plan, and drivers deliver the same morning.",
+  "c": [
+   {
+    "p": "README.md",
+    "l": "1-3",
+    "q": "Crumb & Co. takes orders online, bakes to a schedule and delivers in town."
+   }
+  ]
+ },
+ "p": {
+  "s": "unknown",
+  "t": "",
+  "c": []
+ },
+ "q": {
+  "s": "inferred",
+  "t": "Q is the owner, the baker and the drivers, and the regulars who order every week.",
+  "c": [
+   {
+    "p": "docs/owner-rules.md",
+    "l": "1-2",
+    "q": "Beth owns the shop. Sam bakes. Ines and Tomas drive."
+   }
+  ]
+ },
+ "parts": [
+  {
+   "name": "Orders intake",
+   "short": "Orders intake",
+   "sub": "web form and phone orders into one queue",
+   "kind": "code",
+   "group": "business",
+   "does": {
+    "s": "stated",
+    "t": "Takes an order from the website form or a phone call typed in by staff, checks it against what the bakery can make, and puts it in one queue.",
+    "c": [
+     {
+      "p": "README.md",
+      "l": "6-8",
+      "q": "Orders come from the shop form or from Nell at the counter. Both land in the same queue (src/orders/queue.py)."
+     }
+    ]
+   },
+   "problem": {
+    "s": "stated",
+    "t": "Orders used to arrive by text, paper and email, and some were baked twice or not at all.",
+    "c": [
+     {
+      "p": "docs/why-a-queue.md",
+      "l": "3-4",
+      "q": "Before the queue we lost about one order a week. Two people each thought the other had it."
+     }
+    ]
+   },
+   "why": {
+    "s": "inferred",
+    "t": "One queue means the baking schedule and the delivery routes read from a single list of what is owed.",
+    "c": [
+     {
+      "p": "src/orders/queue.py",
+      "l": "1-3",
+      "q": "# The single list of open orders.\n# Baking and delivery both read from here, never from the form."
+     }
+    ]
+   },
+   "steps": [
+    {
+     "verb": "receive",
+     "nouns": [
+      "web form",
+      "phone entry"
+     ],
+     "s": "stated",
+     "t": "The shop form and the counter screen both post an order with items, a pickup or delivery date, and an address.",
+     "c": [
+      {
+       "p": "src/orders/intake.py",
+       "l": "12-14",
+       "q": "def receive(payload, source):\n    # source is 'form' or 'counter'\n    order = Order.from_payload(payload)"
+      }
+     ]
+    },
+    {
+     "verb": "check",
+     "nouns": [
+      "menu",
+      "lead time"
+     ],
+     "s": "stated",
+     "t": "Each item is checked against the menu and its lead time. Sourdough needs two days, cookies need one.",
+     "c": [
+      {
+       "p": "ops/menu.yaml",
+       "l": "4-9",
+       "q": "sourdough:\n  lead_days: 2\ncookies:\n  lead_days: 1"
+      }
+     ]
+    },
+    {
+     "verb": "price",
+     "nouns": [
+      "items",
+      "delivery fee"
+     ],
+     "s": "inferred",
+     "t": "A total is worked out from the items and a flat delivery fee for orders outside the town centre.",
+     "c": [
+      {
+       "p": "src/orders/price.py",
+       "l": "8-10",
+       "q": "total = sum(i.price * i.qty for i in order.items)\nif order.delivery and order.zone != 'centre':\n    total += DELIVERY_FEE"
+      }
+     ]
+    },
+    {
+     "verb": "queue",
+     "nouns": [
+      "open orders"
+     ],
+     "s": "stated",
+     "t": "The order is added to the queue with the state 'new'. Nothing is baked from it yet.",
+     "c": [
+      {
+       "p": "src/orders/queue.py",
+       "l": "20-21",
+       "q": "def add(order):\n    db.insert('orders', order, state='new')"
+      }
+     ]
+    },
+    {
+     "verb": "hold",
+     "nouns": [
+      "large orders"
+     ],
+     "s": "inferred",
+     "t": "Orders over forty items are held as 'needs_owner' so the owner can say yes or no.",
+     "c": [
+      {
+       "p": "src/orders/queue.py",
+       "l": "33-35",
+       "q": "if order.item_count > LARGE_ORDER:\n    order.state = 'needs_owner'"
+      }
+     ]
+    },
+    {
+     "verb": "confirm",
+     "nouns": [
+      "email receipt"
+     ],
+     "s": "unknown",
+     "t": "Whether a receipt is sent at this point, or only after payment, is not written anywhere we found.",
+     "c": []
+    }
+   ],
+   "rels": [
+    {
+     "to": "Payments",
+     "kind": "hands-over",
+     "s": "stated",
+     "t": "A priced order is handed to Payments, which takes the money before the order is final.",
+     "c": [
+      {
+       "p": "src/orders/intake.py",
+       "l": "40-41",
+       "q": "    pay_url = payments.start(order.id, order.total)\n    return pay_url"
+      }
+     ]
+    },
+    {
+     "to": "Baking schedule",
+     "kind": "comes-first",
+     "s": "stated",
+     "t": "An order must be in the queue before the baking schedule can count it.",
+     "c": [
+      {
+       "p": "src/baking/plan.py",
+       "l": "9-10",
+       "q": "for order in queue.open_orders():\n    add_to_day(order)"
+      }
+     ]
+    },
+    {
+     "to": "Owner approval",
+     "kind": "hands-over",
+     "s": "inferred",
+     "t": "Large orders are handed to the owner approval step.",
+     "c": [
+      {
+       "p": "src/orders/queue.py",
+       "l": "33-35",
+       "q": "if order.item_count > LARGE_ORDER:\n    order.state = 'needs_owner'"
+      }
+     ]
+    },
+    {
+     "to": "Customer messages",
+     "kind": "shares",
+     "s": "inferred",
+     "t": "Both use the same order status words, such as 'new' and 'ready', when they speak to a customer.",
+     "c": [
+      {
+       "p": "src/messages/templates.py",
+       "l": "3-5",
+       "q": "STATUS_WORDS = {'new': 'received', 'baking': 'in the oven', 'ready': 'ready'}"
+      }
+     ]
+    },
+    {
+     "to": "Baking schedule",
+     "kind": "pulls-against",
+     "s": "inferred",
+     "t": "Intake takes orders up to the minute, while baking wants the day closed the afternoon before. The two disagree about the cut-off.",
+     "c": [
+      {
+       "p": "docs/cutoff-notes.md",
+       "l": "5-6",
+       "q": "Form says order until 6pm. Ovens need the list by 3pm. We have not settled this."
+      }
+     ]
+    },
+    {
+     "to": "Secrets",
+     "kind": "covers-for",
+     "s": "unknown",
+     "t": "Whether the form's spam check leans on a key held in Secrets is not clear from what we read.",
+     "c": []
+    }
+   ],
+   "files": 14,
+   "commits": 88,
+   "hot": [
+    [
+     "src/orders/queue.py",
+     31
+    ],
+    [
+     "src/orders/intake.py",
+     24
+    ]
+   ]
+  },
+  {
+   "name": "Baking schedule",
+   "short": "Baking schedule",
+   "sub": "what goes in which oven on which day",
+   "kind": "mixed",
+   "group": "business",
+   "does": {
+    "s": "stated",
+    "t": "Turns the queue into a daily bake plan: how many of each item, in which oven, at what hour.",
+    "c": [
+     {
+      "p": "ops/README.md",
+      "l": "2-4",
+      "q": "The plan for tomorrow is made at 3pm from the queue. It says what goes in oven 1 and oven 2 and when."
+     }
+    ]
+   },
+   "problem": {
+    "s": "inferred",
+    "t": "Two ovens and one baker cannot make everything at once, and the plan keeps the sourdough from clashing with the cookies.",
+    "c": [
+     {
+      "p": "ops/ovens.yaml",
+      "l": "1-6",
+      "q": "ovens:\n  - id: 1\n    temp_c: 240   # sourdough\n  - id: 2\n    temp_c: 180   # cookies, buns"
+     }
+    ]
+   },
+   "why": {
+    "s": "inferred",
+    "t": "The plan exists so the baker starts at four in the morning with a list instead of guessing from the shop.",
+    "c": [
+     {
+      "p": "docs/bakers-notes.md",
+      "l": "7-8",
+      "q": "Sam asked for one sheet he can read at 4am. That is the plan."
+     }
+    ]
+   },
+   "steps": [
+    {
+     "verb": "collect",
+     "nouns": [
+      "open orders"
+     ],
+     "s": "stated",
+     "t": "At 3pm the plan reads every open order due in the next two days.",
+     "c": [
+      {
+       "p": "src/baking/plan.py",
+       "l": "6-8",
+       "q": "def make_plan(day):\n    orders = queue.open_orders(due_by=day + 2)"
+      }
+     ]
+    },
+    {
+     "verb": "group",
+     "nouns": [
+      "items",
+      "oven temperature"
+     ],
+     "s": "stated",
+     "t": "Items are grouped by the oven temperature they need.",
+     "c": [
+      {
+       "p": "ops/ovens.yaml",
+       "l": "8-12",
+       "q": "groups:\n  hot: [sourdough, baguette]\n  mild: [cookies, buns]"
+      }
+     ]
+    },
+    {
+     "verb": "fit",
+     "nouns": [
+      "oven slots",
+      "baker hours"
+     ],
+     "s": "inferred",
+     "t": "Groups are fitted into oven slots without going past the baker's shift.",
+     "c": [
+      {
+       "p": "src/baking/fit.py",
+       "l": "14-17",
+       "q": "while remaining and slots:\n    slot = slots.pop(0)\n    take = min(slot.capacity, remaining)"
+      }
+     ]
+    },
+    {
+     "verb": "balance",
+     "nouns": [
+      "sourdough proof time"
+     ],
+     "s": "inferred",
+     "t": "Sourdough is placed first because its dough must proof overnight.",
+     "c": [
+      {
+       "p": "src/baking/fit.py",
+       "l": "22-23",
+       "q": "# proof overnight, so sourdough is scheduled a day early\nplace(sourdough, day - 1)"
+      }
+     ]
+    },
+    {
+     "verb": "publish",
+     "nouns": [
+      "bake sheet"
+     ],
+     "s": "stated",
+     "t": "The sheet is written as a page for the kitchen screen and printed at 3:30pm.",
+     "c": [
+      {
+       "p": "src/baking/sheet.py",
+       "l": "5-6",
+       "q": "def publish(plan):\n    render('kitchen_sheet.html', plan)"
+      }
+     ]
+    },
+    {
+     "verb": "adjust",
+     "nouns": [
+      "morning changes"
+     ],
+     "s": "unknown",
+     "t": "How late orders that arrive after 3pm change the sheet is not described.",
+     "c": []
+    }
+   ],
+   "rels": [
+    {
+     "to": "Orders intake",
+     "kind": "pulls-against",
+     "s": "inferred",
+     "t": "Baking wants the day closed at 3pm; intake keeps taking orders until 6pm.",
+     "c": [
+      {
+       "p": "docs/cutoff-notes.md",
+       "l": "5-6",
+       "q": "Form says order until 6pm. Ovens need the list by 3pm. We have not settled this."
+      }
+     ]
+    },
+    {
+     "to": "Delivery routes",
+     "kind": "hands-over",
+     "s": "stated",
+     "t": "The finished plan hands the ready times to Delivery routes.",
+     "c": [
+      {
+       "p": "src/baking/plan.py",
+       "l": "41-42",
+       "q": "routes.set_ready_times(plan.ready_times)"
+      }
+     ]
+    },
+    {
+     "to": "Customer messages",
+     "kind": "hands-over",
+     "s": "inferred",
+     "t": "When an item comes out of the oven, Customer messages is told so it can say 'ready'.",
+     "c": [
+      {
+       "p": "src/baking/sheet.py",
+       "l": "18-19",
+       "q": "    messages.notify(order_id, 'ready')"
+      }
+     ]
+    },
+    {
+     "to": "Backups",
+     "kind": "covers-for",
+     "s": "inferred",
+     "t": "If the plan database is lost, Backups holds last night's copy that the baker can print from.",
+     "c": [
+      {
+       "p": "ops/backup.yaml",
+       "l": "9-10",
+       "q": "include:\n  - plans/   # so the baker can print yesterday's sheet"
+      }
+     ]
+    },
+    {
+     "to": "Orders intake",
+     "kind": "comes-first",
+     "s": "stated",
+     "t": "The queue comes first: the plan reads from it.",
+     "c": [
+      {
+       "p": "src/baking/plan.py",
+       "l": "6-7",
+       "q": "def make_plan(day):\n    orders = queue.open_orders(due_by=day + 2)"
+      }
+     ]
+    }
+   ],
+   "files": 11,
+   "commits": 57,
+   "hot": [
+    [
+     "src/baking/fit.py",
+     19
+    ],
+    [
+     "ops/ovens.yaml",
+     12
+    ]
+   ]
+  },
+  {
+   "name": "Delivery routes",
+   "short": "Delivery routes",
+   "sub": "who drives where, in what order",
+   "kind": "mixed",
+   "group": "business",
+   "does": {
+    "s": "stated",
+    "t": "Groups delivery orders by area, orders the stops, and gives each driver a route sheet.",
+    "c": [
+     {
+      "p": "src/delivery/routes.py",
+      "l": "1-3",
+      "q": "# Build route sheets: one per driver per morning.\n# Stops are grouped by zone, then ordered by the ready time."
+     }
+    ]
+   },
+   "problem": {
+    "s": "inferred",
+    "t": "Driving cakes across town in the wrong order leaves them in the van too long.",
+    "c": [
+     {
+      "p": "docs/van-rules.md",
+      "l": "2-3",
+      "q": "Nothing sits in the van more than 40 minutes. Cakes go last on the route."
+     }
+    ]
+   },
+   "why": {
+    "s": "unknown",
+    "t": "No document says why the zones are drawn the way they are.",
+    "c": []
+   },
+   "steps": [
+    {
+     "verb": "select",
+     "nouns": [
+      "delivery orders"
+     ],
+     "s": "stated",
+     "t": "Only orders marked for delivery are taken from the day's plan.",
+     "c": [
+      {
+       "p": "src/delivery/routes.py",
+       "l": "12-13",
+       "q": "stops = [o for o in plan.orders if o.delivery]"
+      }
+     ]
+    },
+    {
+     "verb": "zone",
+     "nouns": [
+      "postcode",
+      "zone map"
+     ],
+     "s": "stated",
+     "t": "Each address is placed into a zone from its postcode.",
+     "c": [
+      {
+       "p": "ops/zones.yaml",
+       "l": "1-5",
+       "q": "centre: [BK1, BK2]\nnorth: [BK3]\nriver: [BK4, BK5]"
+      }
+     ]
+    },
+    {
+     "verb": "order",
+     "nouns": [
+      "ready time",
+      "van limit"
+     ],
+     "s": "inferred",
+     "t": "Stops in a zone are ordered by when the order comes out of the oven, within the 40 minute van limit.",
+     "c": [
+      {
+       "p": "src/delivery/routes.py",
+       "l": "30-32",
+       "q": "stops.sort(key=lambda s: s.ready_at)\nassert van_minutes(stops) <= VAN_LIMIT"
+      }
+     ]
+    },
+    {
+     "verb": "assign",
+     "nouns": [
+      "drivers"
+     ],
+     "s": "inferred",
+     "t": "Zones are given to whichever driver is on the rota that day.",
+     "c": [
+      {
+       "p": "ops/rota.yaml",
+       "l": "2-5",
+       "q": "mon:\n  driver: Ines\n  zones: [centre, north]"
+      }
+     ]
+    },
+    {
+     "verb": "print",
+     "nouns": [
+      "route sheet"
+     ],
+     "s": "stated",
+     "t": "A sheet per driver is printed with names, doors and a note for the customer.",
+     "c": [
+      {
+       "p": "src/delivery/sheet.py",
+       "l": "7-8",
+       "q": "def render_sheet(driver, stops):\n    ..."
+      }
+     ]
+    }
+   ],
+   "rels": [
+    {
+     "to": "Baking schedule",
+     "kind": "comes-first",
+     "s": "stated",
+     "t": "The bake plan comes first: routes cannot be ordered until ready times are known.",
+     "c": [
+      {
+       "p": "src/delivery/routes.py",
+       "l": "5-6",
+       "q": "def set_ready_times(times):\n    READY.update(times)"
+      }
+     ]
+    },
+    {
+     "to": "Customer messages",
+     "kind": "hands-over",
+     "s": "inferred",
+     "t": "When a van leaves, Customer messages is told to send the 'on its way' text.",
+     "c": [
+      {
+       "p": "src/delivery/sheet.py",
+       "l": "22-23",
+       "q": "    messages.notify(stop.order_id, 'out_for_delivery')"
+      }
+     ]
+    },
+    {
+     "to": "Network rules",
+     "kind": "covers-for",
+     "s": "unknown",
+     "t": "Whether the driver tablet's access to the route page is limited by Network rules is not clear.",
+     "c": []
+    },
+    {
+     "to": "Payments",
+     "kind": "shares",
+     "s": "inferred",
+     "t": "Both use the same delivery fee table.",
+     "c": [
+      {
+       "p": "src/shared/fees.py",
+       "l": "1-3",
+       "q": "DELIVERY_FEE = 4\nFREE_OVER = 50"
+      }
+     ]
+    }
+   ],
+   "files": 8,
+   "commits": 33,
+   "hot": [
+    [
+     "src/delivery/routes.py",
+     15
+    ],
+    [
+     "ops/zones.yaml",
+     6
+    ]
+   ]
+  },
+  {
+   "name": "Payments",
+   "short": "Payments",
+   "sub": "taking the money and refunding it",
+   "kind": "mixed",
+   "group": "business",
+   "does": {
+    "s": "stated",
+    "t": "Sends the customer to a hosted card page, waits for the result, and marks the order paid or failed.",
+    "c": [
+     {
+      "p": "src/payments/README.md",
+      "l": "1-3",
+      "q": "Card details never touch our server. We send the customer to the provider and wait for a callback."
+     }
+    ]
+   },
+   "problem": {
+    "s": "stated",
+    "t": "Taking cards by hand on the phone was slow and left card numbers on paper.",
+    "c": [
+     {
+      "p": "docs/why-hosted-pay.md",
+      "l": "2-3",
+      "q": "We stopped taking cards over the phone after the notebook went missing."
+     }
+    ]
+   },
+   "why": {
+    "s": "inferred",
+    "t": "An order is only real once it is paid, so paying sits between the queue and the bake plan.",
+    "c": [
+     {
+      "p": "src/orders/queue.py",
+      "l": "40-42",
+      "q": "# only paid orders count towards the bake plan\ndef open_orders(due_by):\n    return db.where(state='paid')"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "verb": "start",
+     "nouns": [
+      "payment link"
+     ],
+     "s": "stated",
+     "t": "Creates a payment link for the order total and returns it to the customer.",
+     "c": [
+      {
+       "p": "src/payments/start.py",
+       "l": "6-8",
+       "q": "def start(order_id, total):\n    link = provider.create_link(total, ref=order_id)"
+      }
+     ]
+    },
+    {
+     "verb": "wait",
+     "nouns": [
+      "callback"
+     ],
+     "s": "stated",
+     "t": "The provider calls back when the customer has paid or given up.",
+     "c": [
+      {
+       "p": "src/payments/callback.py",
+       "l": "4-6",
+       "q": "@app.post('/paid')\ndef paid(req):\n    verify_signature(req)"
+      }
+     ]
+    },
+    {
+     "verb": "verify",
+     "nouns": [
+      "signature",
+      "amount"
+     ],
+     "s": "inferred",
+     "t": "The callback is checked against the signing key and the amount before anything changes.",
+     "c": [
+      {
+       "p": "src/payments/callback.py",
+       "l": "9-11",
+       "q": "if body.amount != order.total:\n    raise Mismatch(order.id)"
+      }
+     ]
+    },
+    {
+     "verb": "mark",
+     "nouns": [
+      "order state"
+     ],
+     "s": "stated",
+     "t": "A good callback moves the order to 'paid'; a bad one to 'failed'.",
+     "c": [
+      {
+       "p": "src/payments/callback.py",
+       "l": "14-16",
+       "q": "order.state = 'paid' if body.ok else 'failed'"
+      }
+     ]
+    },
+    {
+     "verb": "refund",
+     "nouns": [
+      "credit"
+     ],
+     "s": "inferred",
+     "t": "Refunds are made by the owner from the dashboard, not by staff.",
+     "c": [
+      {
+       "p": "src/payments/refund.py",
+       "l": "3-4",
+       "q": "def refund(order_id, by):\n    require_owner(by)"
+      }
+     ]
+    },
+    {
+     "verb": "reconcile",
+     "nouns": [
+      "daily totals"
+     ],
+     "s": "unknown",
+     "t": "Whether the day's takings are checked against the provider's statement is not found.",
+     "c": []
+    }
+   ],
+   "rels": [
+    {
+     "to": "Orders intake",
+     "kind": "comes-first",
+     "s": "stated",
+     "t": "The order and its total come first; Payments starts from them.",
+     "c": [
+      {
+       "p": "src/payments/start.py",
+       "l": "5-6",
+       "q": "def start(order_id, total):\n    order = queue.get(order_id)"
+      }
+     ]
+    },
+    {
+     "to": "Secrets",
+     "kind": "covers-for",
+     "s": "stated",
+     "t": "Secrets covers for Payments by holding the signing key the callback needs.",
+     "c": [
+      {
+       "p": "src/payments/callback.py",
+       "l": "2-3",
+       "q": "SIGNING_KEY = secrets.get('PAY_SIGNING_KEY')"
+      }
+     ]
+    },
+    {
+     "to": "Owner approval",
+     "kind": "hands-over",
+     "s": "inferred",
+     "t": "Refunds over a set amount are handed to the owner approval step.",
+     "c": [
+      {
+       "p": "src/payments/refund.py",
+       "l": "9-10",
+       "q": "if amount > REFUND_LIMIT:\n    approvals.ask(order_id, amount)"
+      }
+     ]
+    },
+    {
+     "to": "Delivery routes",
+     "kind": "shares",
+     "s": "inferred",
+     "t": "Both use the same delivery fee table.",
+     "c": [
+      {
+       "p": "src/shared/fees.py",
+       "l": "1-3",
+       "q": "DELIVERY_FEE = 4\nFREE_OVER = 50"
+      }
+     ]
+    },
+    {
+     "to": "Customer messages",
+     "kind": "pulls-against",
+     "s": "inferred",
+     "t": "Payments wants to say nothing until money is confirmed; messages wants to reassure the customer straight away.",
+     "c": [
+      {
+       "p": "docs/cutoff-notes.md",
+       "l": "12-13",
+       "q": "Messages: send 'received' at once. Payments: wait for the callback. Open question."
+      }
+     ]
+    }
+   ],
+   "files": 12,
+   "commits": 64,
+   "hot": [
+    [
+     "src/payments/callback.py",
+     27
+    ],
+    [
+     "src/payments/start.py",
+     12
+    ]
+   ]
+  },
+  {
+   "name": "Customer messages",
+   "short": "Customer messages",
+   "sub": "texts and emails to customers",
+   "kind": "code",
+   "group": "business",
+   "does": {
+    "s": "stated",
+    "t": "Sends a short text or email to a customer when their order changes state: received, in the oven, ready, on its way.",
+    "c": [
+     {
+      "p": "src/messages/README.md",
+      "l": "1-3",
+      "q": "One place that talks to customers. Other parts call notify(order_id, status) and nothing else."
+     }
+    ]
+   },
+   "problem": {
+    "s": "inferred",
+    "t": "Customers rang the shop to ask where their cake was, which stopped the baker.",
+    "c": [
+     {
+      "p": "docs/why-messages.md",
+      "l": "2-3",
+      "q": "Twelve calls a day asking 'is it ready'. Sam could not bake."
+     }
+    ]
+   },
+   "why": {
+    "s": "unknown",
+    "t": "No document says how long we are allowed to keep customer contact details.",
+    "c": []
+   },
+   "steps": [
+    {
+     "verb": "receive",
+     "nouns": [
+      "notify call"
+     ],
+     "s": "stated",
+     "t": "Other parts call notify with an order and a status.",
+     "c": [
+      {
+       "p": "src/messages/notify.py",
+       "l": "5-6",
+       "q": "def notify(order_id, status):\n    order = queue.get(order_id)"
+      }
+     ]
+    },
+    {
+     "verb": "choose",
+     "nouns": [
+      "channel"
+     ],
+     "s": "inferred",
+     "t": "Uses text if the customer gave a phone number, otherwise email.",
+     "c": [
+      {
+       "p": "src/messages/notify.py",
+       "l": "9-10",
+       "q": "channel = 'sms' if order.phone else 'email'"
+      }
+     ]
+    },
+    {
+     "verb": "fill",
+     "nouns": [
+      "template"
+     ],
+     "s": "stated",
+     "t": "Fills a short template with the first name and the time.",
+     "c": [
+      {
+       "p": "src/messages/templates.py",
+       "l": "7-9",
+       "q": "'ready': 'Hi {first}, your order is ready from {time}.'"
+      }
+     ]
+    },
+    {
+     "verb": "send",
+     "nouns": [
+      "provider"
+     ],
+     "s": "stated",
+     "t": "Hands the message to the text or email provider and records that it went.",
+     "c": [
+      {
+       "p": "src/messages/send.py",
+       "l": "11-13",
+       "q": "provider.send(to, body)\nlog.record(order_id, status)"
+      }
+     ]
+    },
+    {
+     "verb": "retry",
+     "nouns": [
+      "failures"
+     ],
+     "s": "inferred",
+     "t": "A failed send is retried twice, then left for staff to see.",
+     "c": [
+      {
+       "p": "src/messages/send.py",
+       "l": "20-22",
+       "q": "for attempt in range(3):\n    if provider.send(to, body): break"
+      }
+     ]
+    }
+   ],
+   "rels": [
+    {
+     "to": "Baking schedule",
+     "kind": "comes-first",
+     "s": "inferred",
+     "t": "The oven finishing comes first: 'ready' is sent only after it.",
+     "c": [
+      {
+       "p": "src/baking/sheet.py",
+       "l": "18-19",
+       "q": "    messages.notify(order_id, 'ready')"
+      }
+     ]
+    },
+    {
+     "to": "Orders intake",
+     "kind": "shares",
+     "s": "inferred",
+     "t": "Both use the same order status words.",
+     "c": [
+      {
+       "p": "src/messages/templates.py",
+       "l": "3-5",
+       "q": "STATUS_WORDS = {'new': 'received', 'baking': 'in the oven', 'ready': 'ready'}"
+      }
+     ]
+    },
+    {
+     "to": "Secrets",
+     "kind": "covers-for",
+     "s": "stated",
+     "t": "Secrets holds the text and email provider keys that this part sends with.",
+     "c": [
+      {
+       "p": "src/messages/send.py",
+       "l": "2-3",
+       "q": "SMS_KEY = secrets.get('SMS_KEY')"
+      }
+     ]
+    },
+    {
+     "to": "Payments",
+     "kind": "pulls-against",
+     "s": "inferred",
+     "t": "Messages wants to reassure now; Payments wants to wait for money.",
+     "c": [
+      {
+       "p": "docs/cutoff-notes.md",
+       "l": "12-13",
+       "q": "Messages: send 'received' at once. Payments: wait for the callback. Open question."
+      }
+     ]
+    },
+    {
+     "to": "Delivery routes",
+     "kind": "covers-for",
+     "s": "unknown",
+     "t": "Whether a driver can text a customer directly when late, or must go through here, is not clear.",
+     "c": []
+    }
+   ],
+   "files": 7,
+   "commits": 29,
+   "hot": [
+    [
+     "src/messages/templates.py",
+     13
+    ],
+    [
+     "src/messages/send.py",
+     9
+    ]
+   ]
+  },
+  {
+   "name": "Owner approval",
+   "short": "Owner approval",
+   "sub": "the owner says yes or no",
+   "kind": "people",
+   "group": "business",
+   "does": {
+    "s": "stated",
+    "t": "Puts a short question in front of the owner for anything large or risky, and carries on only when she answers.",
+    "c": [
+     {
+      "p": "docs/owner-rules.md",
+      "l": "1-4",
+      "q": "Beth decides: orders over forty items, refunds over fifty, and any change to prices."
+     }
+    ]
+   },
+   "problem": {
+    "s": "inferred",
+    "t": "The owner is the only person who knows if a big order is worth the oven time.",
+    "c": [
+     {
+      "p": "docs/owner-rules.md",
+      "l": "6-7",
+      "q": "Big orders can crowd out the regulars. Beth wants to see them first."
+     }
+    ]
+   },
+   "why": {
+    "s": "unknown",
+    "t": "Nobody has written down who decides when the owner is away.",
+    "c": []
+   },
+   "steps": [
+    {
+     "verb": "raise",
+     "nouns": [
+      "question"
+     ],
+     "s": "stated",
+     "t": "Other parts ask a question with the order and the reason.",
+     "c": [
+      {
+       "p": "src/approvals/ask.py",
+       "l": "4-6",
+       "q": "def ask(order_id, reason):\n    db.insert('asks', order_id, reason)"
+      }
+     ]
+    },
+    {
+     "verb": "show",
+     "nouns": [
+      "owner screen"
+     ],
+     "s": "stated",
+     "t": "The owner sees a short list of open questions on one page.",
+     "c": [
+      {
+       "p": "src/approvals/page.py",
+       "l": "8-9",
+       "q": "def page():\n    return render('asks.html', db.open_asks())"
+      }
+     ]
+    },
+    {
+     "verb": "answer",
+     "nouns": [
+      "yes",
+      "no"
+     ],
+     "s": "stated",
+     "t": "She answers yes or no, with an optional note.",
+     "c": [
+      {
+       "p": "src/approvals/answer.py",
+       "l": "3-5",
+       "q": "def answer(ask_id, ok, note=''):\n    db.close(ask_id, ok, note)"
+      }
+     ]
+    },
+    {
+     "verb": "release",
+     "nouns": [
+      "held order"
+     ],
+     "s": "inferred",
+     "t": "A yes releases the held order back to the queue; a no cancels and refunds it.",
+     "c": [
+      {
+       "p": "src/approvals/answer.py",
+       "l": "10-13",
+       "q": "if ok:\n    queue.release(order_id)\nelse:\n    payments.refund(order_id)"
+      }
+     ]
+    },
+    {
+     "verb": "remind",
+     "nouns": [
+      "slow answers"
+     ],
+     "s": "unknown",
+     "t": "Whether the owner is reminded when a question sits unanswered is not found.",
+     "c": []
+    }
+   ],
+   "rels": [
+    {
+     "to": "Orders intake",
+     "kind": "comes-first",
+     "s": "inferred",
+     "t": "Large orders held by intake come to this step first.",
+     "c": [
+      {
+       "p": "src/orders/queue.py",
+       "l": "33-35",
+       "q": "if order.item_count > LARGE_ORDER:\n    order.state = 'needs_owner'"
+      }
+     ]
+    },
+    {
+     "to": "Payments",
+     "kind": "hands-over",
+     "s": "inferred",
+     "t": "A no is handed to Payments to refund.",
+     "c": [
+      {
+       "p": "src/approvals/answer.py",
+       "l": "10-13",
+       "q": "else:\n    payments.refund(order_id)"
+      }
+     ]
+    },
+    {
+     "to": "Customer messages",
+     "kind": "covers-for",
+     "s": "unknown",
+     "t": "Whether a customer is told about the wait while the owner decides is not clear.",
+     "c": []
+    },
+    {
+     "to": "Secrets",
+     "kind": "shares",
+     "s": "unknown",
+     "t": "Whether the owner's login lives in the same store as the other keys is not clear.",
+     "c": []
+    }
+   ],
+   "files": 5,
+   "commits": 18,
+   "hot": [
+    [
+     "src/approvals/answer.py",
+     8
+    ],
+    [
+     "docs/owner-rules.md",
+     5
+    ]
+   ]
+  },
+  {
+   "name": "Network rules",
+   "short": "Network rules",
+   "sub": "who can reach what",
+   "kind": "infrastructure",
+   "group": "infra",
+   "does": {
+    "s": "stated",
+    "t": "Lists which machines and people may reach the shop server, the kitchen screen and the driver tablets.",
+    "c": [
+     {
+      "p": "ops/network.yaml",
+      "l": "1-4",
+      "q": "allow:\n  - from: kitchen-screen\n    to: shop-server\n    port: 443"
+     }
+    ]
+   },
+   "problem": {
+    "s": "inferred",
+    "t": "The kitchen screen and tablets sit on a shared wifi that guests also use.",
+    "c": [
+     {
+      "p": "ops/network.yaml",
+      "l": "20-21",
+      "q": "# guest wifi is separate; kitchen and tablets are not on it"
+     }
+    ]
+   },
+   "why": {
+    "s": "inferred",
+    "t": "Keeping it short and written down makes it possible to say what the rules are.",
+    "c": [
+     {
+      "p": "ops/network.yaml",
+      "l": "1-2",
+      "q": "# every rule here is one line a person can read"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "verb": "list",
+     "nouns": [
+      "machines"
+     ],
+     "s": "stated",
+     "t": "Names the shop server, kitchen screen, counter terminal and driver tablets.",
+     "c": [
+      {
+       "p": "ops/network.yaml",
+       "l": "6-10",
+       "q": "hosts:\n  - shop-server\n  - kitchen-screen\n  - counter\n  - tablet-1"
+      }
+     ]
+    },
+    {
+     "verb": "allow",
+     "nouns": [
+      "ports",
+      "pairs"
+     ],
+     "s": "stated",
+     "t": "Each allowed pair of machines and the port between them is one rule.",
+     "c": [
+      {
+       "p": "ops/network.yaml",
+       "l": "12-16",
+       "q": "- from: tablet-1\n  to: shop-server\n  port: 443"
+      }
+     ]
+    },
+    {
+     "verb": "deny",
+     "nouns": [
+      "everything else"
+     ],
+     "s": "inferred",
+     "t": "Anything not listed is refused.",
+     "c": [
+      {
+       "p": "ops/network.yaml",
+       "l": "28-29",
+       "q": "default: deny"
+      }
+     ]
+    },
+    {
+     "verb": "review",
+     "nouns": [
+      "rules"
+     ],
+     "s": "unknown",
+     "t": "How often the rules are looked at again is not stated.",
+     "c": []
+    }
+   ],
+   "rels": [
+    {
+     "to": "Secrets",
+     "kind": "shares",
+     "s": "inferred",
+     "t": "Both are changed together whenever a new machine joins.",
+     "c": [
+      {
+       "p": "ops/README.md",
+       "l": "10-11",
+       "q": "Adding a machine: add it to network.yaml and give it a key in secrets.yaml."
+      }
+     ]
+    },
+    {
+     "to": "Delivery routes",
+     "kind": "covers-for",
+     "s": "unknown",
+     "t": "Whether the tablets' reach is limited to the route page is not clear.",
+     "c": []
+    },
+    {
+     "to": "Backups",
+     "kind": "hands-over",
+     "s": "inferred",
+     "t": "Backups gets a rule letting the shop server reach the backup disk at night.",
+     "c": [
+      {
+       "p": "ops/network.yaml",
+       "l": "24-26",
+       "q": "- from: shop-server\n  to: backup-disk\n  port: 22"
+      }
+     ]
+    },
+    {
+     "to": "Orders intake",
+     "kind": "pulls-against",
+     "s": "inferred",
+     "t": "The order form wants to be open to everyone; the rules want to limit access.",
+     "c": [
+      {
+       "p": "docs/cutoff-notes.md",
+       "l": "18-19",
+       "q": "Form must be public. Everything behind it must not be."
+      }
+     ]
+    }
+   ],
+   "files": 3,
+   "commits": 12,
+   "hot": [
+    [
+     "ops/network.yaml",
+     9
+    ],
+    [
+     "ops/README.md",
+     3
+    ]
+   ]
+  },
+  {
+   "name": "Secrets",
+   "short": "Secrets",
+   "sub": "keys, passwords and who holds them",
+   "kind": "infrastructure",
+   "group": "infra",
+   "does": {
+    "s": "stated",
+    "t": "Keeps the payment, text and email keys outside the code and hands them to the parts that need them.",
+    "c": [
+     {
+      "p": "ops/secrets.md",
+      "l": "1-3",
+      "q": "Keys live in secrets.yaml on the shop server, never in git. Parts read them with secrets.get()."
+     }
+    ]
+   },
+   "problem": {
+    "s": "inferred",
+    "t": "A key pasted into the code ends up in the repository and cannot be taken back.",
+    "c": [
+     {
+      "p": "ops/secrets.md",
+      "l": "8-9",
+      "q": "We rotated the pay key once after it was in a chat. Do not repeat that."
+     }
+    ]
+   },
+   "why": {
+    "s": "inferred",
+    "t": "Parts need a single, boring way to ask for a key.",
+    "c": [
+     {
+      "p": "src/shared/secrets.py",
+      "l": "1-2",
+      "q": "def get(name):\n    return load_file()[name]"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "verb": "store",
+     "nouns": [
+      "secrets file"
+     ],
+     "s": "stated",
+     "t": "Keys sit in one file on the shop server with locked-down permissions.",
+     "c": [
+      {
+       "p": "ops/secrets.md",
+       "l": "5-6",
+       "q": "chmod 600 secrets.yaml\nowner: bakery"
+      }
+     ]
+    },
+    {
+     "verb": "read",
+     "nouns": [
+      "parts"
+     ],
+     "s": "stated",
+     "t": "A part asks by name and gets the value, or a clear error.",
+     "c": [
+      {
+       "p": "src/shared/secrets.py",
+       "l": "4-7",
+       "q": "def get(name):\n    ...\n    raise MissingSecret(name)"
+      }
+     ]
+    },
+    {
+     "verb": "rotate",
+     "nouns": [
+      "pay key",
+      "sms key"
+     ],
+     "s": "inferred",
+     "t": "Keys are replaced by hand twice a year.",
+     "c": [
+      {
+       "p": "ops/secrets.md",
+       "l": "12-13",
+       "q": "Rotate pay and sms keys in March and September."
+      }
+     ]
+    },
+    {
+     "verb": "recover",
+     "nouns": [
+      "lost key"
+     ],
+     "s": "unknown",
+     "t": "What happens if the file is lost is not clear.",
+     "c": []
+    }
+   ],
+   "rels": [
+    {
+     "to": "Payments",
+     "kind": "covers-for",
+     "s": "stated",
+     "t": "Holds the signing key Payments verifies callbacks with.",
+     "c": [
+      {
+       "p": "src/payments/callback.py",
+       "l": "2-3",
+       "q": "SIGNING_KEY = secrets.get('PAY_SIGNING_KEY')"
+      }
+     ]
+    },
+    {
+     "to": "Customer messages",
+     "kind": "covers-for",
+     "s": "stated",
+     "t": "Holds the keys Customer messages sends with.",
+     "c": [
+      {
+       "p": "src/messages/send.py",
+       "l": "2-3",
+       "q": "SMS_KEY = secrets.get('SMS_KEY')"
+      }
+     ]
+    },
+    {
+     "to": "Network rules",
+     "kind": "shares",
+     "s": "inferred",
+     "t": "Both are changed together whenever a new machine joins.",
+     "c": [
+      {
+       "p": "ops/README.md",
+       "l": "10-11",
+       "q": "Adding a machine: add it to network.yaml and give it a key in secrets.yaml."
+      }
+     ]
+    },
+    {
+     "to": "Backups",
+     "kind": "hands-over",
+     "s": "inferred",
+     "t": "Hands a copy of the secrets file, encrypted, to Backups.",
+     "c": [
+      {
+       "p": "ops/backup.yaml",
+       "l": "12-14",
+       "q": "encrypt: true\ninclude:\n  - secrets.yaml"
+      }
+     ]
+    }
+   ],
+   "files": 4,
+   "commits": 15,
+   "hot": [
+    [
+     "src/shared/secrets.py",
+     6
+    ],
+    [
+     "ops/secrets.md",
+     4
+    ]
+   ]
+  },
+  {
+   "name": "Backups",
+   "short": "Backups",
+   "sub": "a copy of everything, every night",
+   "kind": "infrastructure",
+   "group": "infra",
+   "does": {
+    "s": "stated",
+    "t": "Copies the order database, the bake plans and the secrets file to a separate disk each night and keeps two weeks.",
+    "c": [
+     {
+      "p": "ops/backup.yaml",
+      "l": "1-6",
+      "q": "nightly: '02:00'\nkeep_days: 14\ndest: backup-disk"
+     }
+    ]
+   },
+   "problem": {
+    "s": "inferred",
+    "t": "A dead disk in the shop server would otherwise take every open order with it.",
+    "c": [
+     {
+      "p": "docs/why-backup.md",
+      "l": "1-2",
+      "q": "The old counter PC died in July. We rebuilt the orders from memory."
+     }
+    ]
+   },
+   "why": {
+    "s": "unknown",
+    "t": "No document says how long a restore is meant to take.",
+    "c": []
+   },
+   "steps": [
+    {
+     "verb": "schedule",
+     "nouns": [
+      "02:00 job"
+     ],
+     "s": "stated",
+     "t": "A job runs at two in the morning.",
+     "c": [
+      {
+       "p": "ops/backup.yaml",
+       "l": "1",
+       "q": "nightly: '02:00'"
+      }
+     ]
+    },
+    {
+     "verb": "copy",
+     "nouns": [
+      "database",
+      "plans",
+      "secrets"
+     ],
+     "s": "stated",
+     "t": "Copies the three folders to the backup disk.",
+     "c": [
+      {
+       "p": "ops/backup.yaml",
+       "l": "8-14",
+       "q": "include:\n  - orders.db\n  - plans/\n  - secrets.yaml"
+      }
+     ]
+    },
+    {
+     "verb": "prune",
+     "nouns": [
+      "old copies"
+     ],
+     "s": "inferred",
+     "t": "Copies older than 14 days are deleted.",
+     "c": [
+      {
+       "p": "ops/backup.yaml",
+       "l": "3",
+       "q": "keep_days: 14"
+      }
+     ]
+    },
+    {
+     "verb": "test",
+     "nouns": [
+      "restore"
+     ],
+     "s": "unknown",
+     "t": "Whether a restore has ever been tried is not found.",
+     "c": []
+    }
+   ],
+   "rels": [
+    {
+     "to": "Secrets",
+     "kind": "comes-first",
+     "s": "inferred",
+     "t": "Secrets are encrypted before they are copied.",
+     "c": [
+      {
+       "p": "ops/backup.yaml",
+       "l": "12-13",
+       "q": "encrypt: true"
+      }
+     ]
+    },
+    {
+     "to": "Baking schedule",
+     "kind": "covers-for",
+     "s": "inferred",
+     "t": "Holds last night's plans so the baker can print from them.",
+     "c": [
+      {
+       "p": "ops/backup.yaml",
+       "l": "9-10",
+       "q": "include:\n  - plans/"
+      }
+     ]
+    },
+    {
+     "to": "Orders intake",
+     "kind": "covers-for",
+     "s": "stated",
+     "t": "Holds the order database copy.",
+     "c": [
+      {
+       "p": "ops/backup.yaml",
+       "l": "8",
+       "q": "  - orders.db"
+      }
+     ]
+    }
+   ],
+   "files": 2,
+   "commits": 9,
+   "hot": [
+    [
+     "ops/backup.yaml",
+     5
+    ]
+   ]
+  }
+ ],
+ "imports": [
+  {
+   "from": "Orders intake",
+   "to": "Payments",
+   "edges": 3,
+   "ex": [
+    {
+     "path": "src/orders/intake.py",
+     "line": 40,
+     "target": "src/payments/start.py"
+    }
+   ]
+  },
+  {
+   "from": "Baking schedule",
+   "to": "Orders intake",
+   "edges": 4,
+   "ex": [
+    {
+     "path": "src/baking/plan.py",
+     "line": 6,
+     "target": "src/orders/queue.py"
+    }
+   ]
+  },
+  {
+   "from": "Baking schedule",
+   "to": "Delivery routes",
+   "edges": 1,
+   "ex": [
+    {
+     "path": "src/baking/plan.py",
+     "line": 41,
+     "target": "src/delivery/routes.py"
+    }
+   ]
+  },
+  {
+   "from": "Baking schedule",
+   "to": "Customer messages",
+   "edges": 2,
+   "ex": [
+    {
+     "path": "src/baking/sheet.py",
+     "line": 18,
+     "target": "src/messages/notify.py"
+    }
+   ]
+  },
+  {
+   "from": "Delivery routes",
+   "to": "Customer messages",
+   "edges": 1,
+   "ex": [
+    {
+     "path": "src/delivery/sheet.py",
+     "line": 22,
+     "target": "src/messages/notify.py"
+    }
+   ]
+  },
+  {
+   "from": "Payments",
+   "to": "Secrets",
+   "edges": 2,
+   "ex": [
+    {
+     "path": "src/payments/callback.py",
+     "line": 2,
+     "target": "src/shared/secrets.py"
+    }
+   ]
+  },
+  {
+   "from": "Customer messages",
+   "to": "Secrets",
+   "edges": 2,
+   "ex": [
+    {
+     "path": "src/messages/send.py",
+     "line": 2,
+     "target": "src/shared/secrets.py"
+    }
+   ]
+  },
+  {
+   "from": "Owner approval",
+   "to": "Payments",
+   "edges": 1,
+   "ex": [
+    {
+     "path": "src/approvals/answer.py",
+     "line": 10,
+     "target": "src/payments/refund.py"
+    }
+   ]
+  },
+  {
+   "from": "Payments",
+   "to": "Owner approval",
+   "edges": 1,
+   "ex": [
+    {
+     "path": "src/payments/refund.py",
+     "line": 9,
+     "target": "src/approvals/ask.py"
+    }
+   ]
+  },
+  {
+   "from": "Orders intake",
+   "to": "Owner approval",
+   "edges": 1,
+   "ex": [
+    {
+     "path": "src/orders/queue.py",
+     "line": 34,
+     "target": "src/approvals/ask.py"
+    }
+   ]
+  },
+  {
+   "from": "Customer messages",
+   "to": "Orders intake",
+   "edges": 2,
+   "ex": [
+    {
+     "path": "src/messages/notify.py",
+     "line": 6,
+     "target": "src/orders/queue.py"
+    }
+   ]
+  }
+ ],
+ "cochange": [
+  {
+   "a": "Orders intake",
+   "b": "Baking schedule",
+   "commits": 21,
+   "ac": 88,
+   "bc": 57
+  },
+  {
+   "a": "Orders intake",
+   "b": "Payments",
+   "commits": 18,
+   "ac": 88,
+   "bc": 64
+  },
+  {
+   "a": "Baking schedule",
+   "b": "Delivery routes",
+   "commits": 9,
+   "ac": 57,
+   "bc": 33
+  },
+  {
+   "a": "Customer messages",
+   "b": "Baking schedule",
+   "commits": 8,
+   "ac": 29,
+   "bc": 57
+  },
+  {
+   "a": "Network rules",
+   "b": "Secrets",
+   "commits": 6,
+   "ac": 12,
+   "bc": 15
+  },
+  {
+   "a": "Backups",
+   "b": "Secrets",
+   "commits": 5,
+   "ac": 9,
+   "bc": 15
+  },
+  {
+   "a": "Payments",
+   "b": "Secrets",
+   "commits": 5,
+   "ac": 64,
+   "bc": 15
+  }
+ ],
+ "shared": [
+  {
+   "a": "Orders intake",
+   "b": "Customer messages",
+   "count": 3,
+   "names": [
+    "STATUS_WORDS",
+    "order_id",
+    "first_name"
+   ]
+  },
+  {
+   "a": "Delivery routes",
+   "b": "Payments",
+   "count": 2,
+   "names": [
+    "DELIVERY_FEE",
+    "FREE_OVER"
+   ]
+  },
+  {
+   "a": "Orders intake",
+   "b": "Baking schedule",
+   "count": 4,
+   "names": [
+    "LARGE_ORDER",
+    "lead_days",
+    "open_orders",
+    "due_by"
+   ]
+  },
+  {
+   "a": "Payments",
+   "b": "Secrets",
+   "count": 2,
+   "names": [
+    "SIGNING_KEY",
+    "PAY_SIGNING_KEY"
+   ]
+  },
+  {
+   "a": "Customer messages",
+   "b": "Secrets",
+   "count": 1,
+   "names": [
+    "SMS_KEY"
+   ]
+  },
+  {
+   "a": "Network rules",
+   "b": "Secrets",
+   "count": 1,
+   "names": [
+    "tablet-1"
+   ]
+  }
+ ],
+ "note": "Sample data: a made-up bakery. Nothing here comes from a real project."
+}
